@@ -22,6 +22,8 @@ components:
   - restoration-gauge        # 場所ごとの復元進捗（勝利条件の可視化）
   - reconstruction-marker    # AI再構成部分を「復元」と区別して明示するマーク
   - face-mask-indicator      # 顔マスク（既定ON）の状態表示
+  - mission-title-card       # トップの主画の真ん中に目的を置くタイトルカード（明朝＋罫線）
+  - entry-actions            # 入口ボタン（アイコン必須、アイコン＋文字のセンタリング徹底）
 ---
 
 ## Overview
