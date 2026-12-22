@@ -6,4 +6,4 @@
 - コード構成: [`docs/architecture.md`](./docs/architecture.md)
 - 見た目: [`DESIGN.md`](./DESIGN.md)
 
-旧名 re-re-render から 2026-12-22 に改名（「まぼろし」は伊豆のまぼろし博覧会へのオマージュ。maboroshi-railway と同じく、まぼろしはローマ字＋英語の普通名詞という命名）。
+旧名 re-re-render から 2026-12-22 に改名（「まぼろし」は伊豆のまぼろし博覧会へのオマージュ。命名は maboroshi-railway と同じく、「まぼろし」をローマ字にし、英語の普通名詞を続ける形）。
