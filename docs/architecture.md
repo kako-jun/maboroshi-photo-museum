@@ -20,6 +20,7 @@
 ## スタック
 
 - ベースは hanoba を継承（Nostr 基盤・静的＋island 系の Web クライアント・PWA・CF Pages デプロイを想定）。正確なフレームワーク・リレー構成は着手時に hanoba の現行実装を読んで確定する。
+- **先行デプロイ（2026-12-22）**: 本実装に先立ち、トップページだけを静的プレースホルダとして `site/` に置き、hanoba と同様に CF Pages で公開する。Pages プロジェクト設定: production branch = `main`、build command = なし、output directory = `site`、カスタムドメイン = `maboroshi-photo-museum.llll-ll.com`。プロジェクトの作成とドメイン付与はダッシュボード側の作業（Muse の API トークンには Pages 権限が無い）。本実装の scaffold が入ったら `site/` は置き換える。
 - **地図は実在の地図サービス（タイル配信）に相乗りする**。自前で地図データやタイルは持たず、ピンの描画と場所の選択だけをクライアント側（`browse/`）で行う。サービスと地図ライブラリの選定（OSM 系タイル＋Leaflet/MapLibre 等）は着手時に確定する。
 - 本文・投稿は Nostr のイベントとして扱い、独自の本文ストレージ・鍵管理を抱え込まない方針（hanoba の姿勢を継承）。
 
