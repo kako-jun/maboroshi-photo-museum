@@ -1,0 +1,86 @@
+// イベントテンプレート構築の純粋関数。署名・送信はしない（keys / client の責務）。
+
+import { buildAutoTags } from "./tags.ts";
+import type { EventTemplate } from "./types.ts";
+
+function nowSec(): number {
+  return Math.floor(Date.now() / 1000);
+}
+
+/** NIP-98 認証イベント（kind:27235、u / method タグ）を構築する。 */
+export function buildNip98AuthEvent(url: string, method: string, createdAt?: number): EventTemplate {
+  return {
+    kind: 27235,
+    created_at: createdAt ?? nowSec(),
+    tags: [
+      ["u", url],
+      ["method", method],
+    ],
+    content: "",
+  };
+}
+
+/** 投稿する写真1枚ぶんの情報。imeta（NIP-92）の材料になる。 */
+export interface PostImage {
+  url: string;
+  /** MIME タイプ（例: "image/jpeg"）。分かれば imeta の m に載せる。 */
+  mime?: string;
+}
+
+/**
+ * 写真投稿（kind:1）のテンプレートを構築する。
+ *
+ * タグの並び:
+ *   1. 自動付与タグ（buildAutoTags: t / client）
+ *   2. ["place", "<場所ID>"]（必須。ひも付け規約の正本は docs/architecture.md）
+ *   3. ["face", "<面ID>"]（面を指定した場合だけ）
+ *   4. 写真ごとの imeta（NIP-92）: ["imeta", "url <URL>", "m <MIME>"?]
+ *
+ * content は一言（任意・前後の空白は除く）の後に写真 URL を1行ずつ並べる。
+ * imeta が読めないクライアントでも本文の URL から写真が見えるようにするためで、
+ * 読み取り側（browse/parse.ts）は imeta を優先し、無ければ本文 URL を使う。
+ *
+ * - placeId が空なら throw（場所に属さない写真投稿は作らない）。
+ * - 写真が0枚なら throw（写真投稿が本分。文字だけの投稿は作らない）。
+ */
+export function buildPhotoPostTemplate(input: {
+  placeId: string;
+  facetId?: string | null;
+  caption?: string;
+  images: readonly PostImage[];
+  createdAt?: number;
+}): EventTemplate {
+  const placeId = input.placeId.trim();
+  if (placeId === "") {
+    throw new Error("場所が選ばれていません");
+  }
+  if (input.images.length === 0) {
+    throw new Error("写真が選ばれていません");
+  }
+
+  const tags: string[][] = [...buildAutoTags(), ["place", placeId]];
+  const facetId = input.facetId?.trim();
+  if (facetId !== undefined && facetId !== "") {
+    tags.push(["face", facetId]);
+  }
+  for (const image of input.images) {
+    const imeta = ["imeta", `url ${image.url}`];
+    if (image.mime !== undefined && image.mime !== "") {
+      imeta.push(`m ${image.mime}`);
+    }
+    tags.push(imeta);
+  }
+
+  const caption = (input.caption ?? "").trim();
+  const lines = caption === "" ? [] : [caption];
+  for (const image of input.images) {
+    lines.push(image.url);
+  }
+
+  return {
+    kind: 1,
+    created_at: input.createdAt ?? nowSec(),
+    tags,
+    content: lines.join("\n"),
+  };
+}

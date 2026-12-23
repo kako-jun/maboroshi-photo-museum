@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { buildNip98AuthEvent, buildPhotoPostTemplate } from "./events.ts";
+
+const IMG1 = "https://image.nostr.build/aaa.jpg";
+const IMG2 = "https://image.nostr.build/bbb.png";
+
+describe("buildNip98AuthEvent", () => {
+  it("kind 27235 で u / method タグを持つ", () => {
+    const ev = buildNip98AuthEvent("https://nostr.build/api/v2/upload/files", "POST", 1700000000);
+    expect(ev.kind).toBe(27235);
+    expect(ev.created_at).toBe(1700000000);
+    expect(ev.tags).toEqual([
+      ["u", "https://nostr.build/api/v2/upload/files"],
+      ["method", "POST"],
+    ]);
+    expect(ev.content).toBe("");
+  });
+});
+
+describe("buildPhotoPostTemplate", () => {
+  it("自動付与タグ＋place＋face＋imeta の順でタグを並べる", () => {
+    const ev = buildPhotoPostTemplate({
+      placeId: "daiei-kanazawa",
+      facetId: "north",
+      caption: "1995年ごろ",
+      images: [{ url: IMG1, mime: "image/jpeg" }],
+      createdAt: 1700000000,
+    });
+    expect(ev.kind).toBe(1);
+    expect(ev.created_at).toBe(1700000000);
+    expect(ev.tags).toEqual([
+      ["t", "maboroshi-photo-museum"],
+      ["client", "maboroshi-photo-museum"],
+      ["place", "daiei-kanazawa"],
+      ["face", "north"],
+      ["imeta", `url ${IMG1}`, "m image/jpeg"],
+    ]);
+  });
+
+  it("content は一言の後に写真 URL を1行ずつ並べる", () => {
+    const ev = buildPhotoPostTemplate({
+      placeId: "daiei-kanazawa",
+      images: [{ url: IMG1 }, { url: IMG2 }],
+    });
+    expect(ev.content).toBe(`${IMG1}\n${IMG2}`);
+    const withCaption = buildPhotoPostTemplate({
+      placeId: "daiei-kanazawa",
+      caption: "  閉店の年  ",
+      images: [{ url: IMG1 }, { url: IMG2 }],
+    });
+    expect(withCaption.content).toBe(`閉店の年\n${IMG1}\n${IMG2}`);
+  });
+
+  it("面を指定しない場合は face タグを付けない", () => {
+    const ev = buildPhotoPostTemplate({
+      placeId: "saigawa-pool",
+      facetId: null,
+      images: [{ url: IMG1 }],
+    });
+    expect(ev.tags.some((tag) => tag[0] === "face")).toBe(false);
+    const empty = buildPhotoPostTemplate({
+      placeId: "saigawa-pool",
+      facetId: "",
+      images: [{ url: IMG1 }],
+    });
+    expect(empty.tags.some((tag) => tag[0] === "face")).toBe(false);
+  });
+
+  it("MIME が無ければ imeta に m を載せない", () => {
+    const ev = buildPhotoPostTemplate({
+      placeId: "saigawa-pool",
+      images: [{ url: IMG1 }],
+    });
+    expect(ev.tags).toContainEqual(["imeta", `url ${IMG1}`]);
+  });
+
+  it("場所が空なら throw、写真が0枚なら throw", () => {
+    expect(() => buildPhotoPostTemplate({ placeId: "", images: [{ url: IMG1 }] })).toThrow();
+    expect(() => buildPhotoPostTemplate({ placeId: "  ", images: [{ url: IMG1 }] })).toThrow();
+    expect(() => buildPhotoPostTemplate({ placeId: "daiei-kanazawa", images: [] })).toThrow();
+  });
+});

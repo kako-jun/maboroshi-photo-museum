@@ -1,4 +1,4 @@
-// Nostr クライアント。リレーへの接続・取得はこの 1 モジュールに集約する。
+// Nostr クライアント。リレーへの接続・取得・publish はこの 1 モジュールに集約する。
 // 他モジュールや React 島から relay 呼び出しをばら撒かない（hanoba の流儀）。
 
 import { SimplePool } from "nostr-tools/pool";
@@ -44,4 +44,14 @@ export async function fetchTaggedEvents(limit = 60): Promise<NostrEvent[]> {
     byId.set(event.id, event);
   }
   return [...byId.values()].sort((a, b) => b.created_at - a.created_at);
+}
+
+/**
+ * 署名済みイベントを全リレー（RELAYS）へ publish する。
+ * 1リレーでも受理（OK）が返れば成功とする（Promise.any・hanoba と同じ作法）。
+ * 全リレーが失敗したら throw する（呼び出し側が失敗を表示できる）。
+ */
+export async function publishEvent(event: NostrEvent): Promise<void> {
+  const promises = getPool().publish(RELAYS, event);
+  await Promise.any(promises);
 }
