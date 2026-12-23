@@ -548,6 +548,32 @@ describe("PostComposer", () => {
     expect(publishMock).toHaveBeenCalledTimes(1);
   });
 
+  it("顔検出（probe）が失敗しても、手動追加の案内が出て投稿ボタンは有効で投稿が完了する", async () => {
+    storeDummyKey();
+    probeMock.mockRejectedValueOnce(new Error("検出に失敗"));
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+
+    // detectState が failed になり、検出失敗と手動でマスクを足せる旨の案内が出る。
+    expect(await screen.findByText(/顔の検出に失敗しました/)).toBeInTheDocument();
+    expect(screen.getByText(/手動でマスクを足せます/)).toBeInTheDocument();
+    expect(screen.queryByText("顔の検出が終わるまで投稿できません。")).not.toBeInTheDocument();
+
+    // 検出失敗では投稿は止まらず、ボタンは有効なまま投稿が完了する。
+    const submit = screen.getByRole("button", { name: "投稿する" });
+    expect(submit).not.toBeDisabled();
+    fireEvent.click(submit);
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    expect(publishMock).toHaveBeenCalledTimes(1);
+  });
+
   it("publish に失敗したらエラーを出し、フォームは残る", async () => {
     storeDummyKey();
     publishMock.mockRejectedValueOnce(new Error("リレーに届きませんでした"));
