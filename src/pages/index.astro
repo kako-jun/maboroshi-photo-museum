@@ -1,10 +1,12 @@
 ---
 import "../styles/global.css";
+import PhotoFeed from "../browse/PhotoFeed.tsx";
 import { SAMPLE_PLACES } from "../data/sample-places.ts";
 import { computeGauge } from "../state/gauge.ts";
 
-// 場所の一覧はサンプルデータから描く（実フィード接続は次スライス）。
+// 場所の一覧はサンプルデータから描く（場所定義と投稿のひも付けは場所ページのスライスで扱う）。
 // ゲージの数値はすべて state/gauge.ts の充足判定から導く。
+// 「集まっている写真」は実フィード（PhotoFeed 島がブラウザ側で Nostr から取得する）。
 const cards = SAMPLE_PLACES.map((place) => ({
   place,
   gauge: computeGauge(place.definition, place.photos),
@@ -107,6 +109,10 @@ const revived = cards.filter((c) => c.gauge.isUnlocked);
         </div>
       ))
     }
+
+    <h2>集まっている写真</h2>
+
+    <PhotoFeed client:load />
 
     <p class="note">まぼろし写真館はサービス準備中です。一覧の場所は表示サンプルです。</p>
 
