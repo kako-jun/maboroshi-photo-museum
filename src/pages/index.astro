@@ -4,7 +4,8 @@ import PhotoFeed from "../browse/PhotoFeed.tsx";
 import { SAMPLE_PLACES } from "../data/sample-places.ts";
 import { computeGauge } from "../state/gauge.ts";
 
-// 場所の一覧はサンプルデータから描く（場所定義と投稿のひも付けは場所ページのスライスで扱う）。
+// 場所の一覧はサンプルデータから描く（定義の正本は data/places.ts、数値はサンプル）。
+// カードからは場所ページ（実投稿からゲージを算出する）へリンクする。
 // ゲージの数値はすべて state/gauge.ts の充足判定から導く。
 // 「集まっている写真」は実フィード（PhotoFeed 島がブラウザ側で Nostr から取得する）。
 const cards = SAMPLE_PLACES.map((place) => ({
@@ -70,12 +71,12 @@ const revived = cards.filter((c) => c.gauge.isUnlocked);
 
     {
       gathering.map(({ place, gauge }) => (
-        <div class="card">
+        <a class="card" href={`/place/${place.definition.id}/`}>
           <div class={`thumb ${place.thumbClass}`} />
           <div class="info">
             <div class="name">{place.definition.name}</div>
             <div class="sub">
-              {place.eraNote} ／ 写真 {place.photos.length}枚
+              {place.definition.eraNote} ／ 写真 {place.photos.length}枚
             </div>
             <div class="bar">
               <i style={`width:${gauge.percent}%`} />
@@ -85,7 +86,7 @@ const revived = cards.filter((c) => c.gauge.isUnlocked);
               <span>あと{gauge.remainingCount}面</span>
             </div>
           </div>
-        </div>
+        </a>
       ))
     }
 
@@ -93,7 +94,7 @@ const revived = cards.filter((c) => c.gauge.isUnlocked);
 
     {
       revived.map(({ place, gauge }) => (
-        <div class="card">
+        <a class="card" href={`/place/${place.definition.id}/`}>
           <div class={`thumb ${place.thumbClass}`} />
           <div class="info">
             <div class="name">{place.definition.name}</div>
@@ -106,7 +107,7 @@ const revived = cards.filter((c) => c.gauge.isUnlocked);
               <span>往時を見られる</span>
             </div>
           </div>
-        </div>
+        </a>
       ))
     }
 
@@ -268,6 +269,11 @@ const revived = cards.filter((c) => c.gauge.isUnlocked);
     margin: 0 16px 12px;
     padding: 12px 14px;
     align-items: center;
+  }
+  /* 場所カードはカード全体が場所ページへのリンク */
+  a.card {
+    color: inherit;
+    text-decoration: none;
   }
   .thumb {
     flex: none;

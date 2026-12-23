@@ -3,6 +3,7 @@
 // relay 呼び出しはしない（取得は nostr/client.ts の責務）。
 
 import type { NostrEvent } from "../nostr/types.ts";
+import type { PhotoMeta } from "../state/gauge.ts";
 
 /**
  * フィード表示用の写真投稿。
@@ -84,6 +85,38 @@ export function formatDateTime(createdAt: number): string {
     parts[part.type] = part.value;
   }
   return `${parts.year}年${parts.month}月${parts.day}日 ${parts.hour}:${parts.minute}`;
+}
+
+/**
+ * 指定名のタグ（["<name>", "<value>", …]）の値を取り出す。
+ * 同名タグが複数ある場合は最初のものだけを見て、その値が空なら
+ * 後続の同名タグは探さず null を返す（最初のものを正とする）。
+ */
+export function firstTagValue(event: NostrEvent, name: string): string | null {
+  for (const tag of event.tags) {
+    if (tag[0] !== name) continue;
+    const value = tag[1];
+    if (typeof value === "string" && value !== "") return value;
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Nostr イベントをゲージ判定用の PhotoMeta に変換する純粋関数。
+ *
+ * ひも付け規約（docs/architecture.md「投稿タグ規約（place / face）」）:
+ * - ["place", "<場所ID>"] が無い投稿は場所に属さないので null を返す。
+ * - ["face", "<面ID>"] が無い投稿は facetId を空文字にする。空文字はどの場所の
+ *   定義にも無い面IDなので、写真としては数えるがゲージには数えない
+ *   （computeGauge が定義外の面を数えない性質を使う）。
+ * - 定義外の面IDが付いた投稿もそのまま返す（ゲージに数えないのは computeGauge の責務）。
+ */
+export function parsePhotoMeta(event: NostrEvent): PhotoMeta | null {
+  const placeId = firstTagValue(event, "place");
+  if (placeId === null) return null;
+  const facetId = firstTagValue(event, "face") ?? "";
+  return { id: event.id, placeId, facetId };
 }
 
 /**
