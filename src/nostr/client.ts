@@ -78,6 +78,18 @@ export async function searchPosts(query: string, limit = 60): Promise<NostrEvent
 }
 
 /**
+ * 指定 pubkey 群の kind:0（プロフィール）イベントを取得する。投稿者の表示名の解決用。
+ * フィルタは { kinds: [0], authors: pubkeys, limit: pubkeys.length * 2 }。
+ * kind:0 は著者ごとに replaceable だが、複数リレーから別世代が届くことがあるので
+ * limit に余裕を持たせ、最新1件の採用は呼び出し側（browse/profiles）の責務にする。
+ * pubkeys が空なら問い合わせずに空配列を返す。並び・失敗の扱いは fetchTaggedEvents と同じ。
+ */
+export async function fetchProfileEvents(pubkeys: string[]): Promise<NostrEvent[]> {
+  if (pubkeys.length === 0) return [];
+  return queryEvents(RELAYS, { kinds: [0], authors: pubkeys, limit: pubkeys.length * 2 });
+}
+
+/**
  * 署名済みイベントを全リレー（RELAYS）へ publish する。
  * 1リレーでも受理（OK）が返れば成功とする（Promise.any・hanoba と同じ作法）。
  * 全リレーが失敗したら throw する（呼び出し側が失敗を表示できる）。

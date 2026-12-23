@@ -1,11 +1,13 @@
 // loadOwnPosts の変換・選別を検証する。取得層（nostr/client）はモックし、
 // 写真の有無での選別と並びだけを見る（place-feed.test.ts と同じ作法）。
-const { fetchOwnEventsMock } = vi.hoisted(() => ({
+const { fetchOwnEventsMock, fetchProfileEventsMock } = vi.hoisted(() => ({
   fetchOwnEventsMock: vi.fn(),
+  fetchProfileEventsMock: vi.fn(),
 }));
 
 vi.mock("../nostr/client.ts", () => ({
   fetchOwnEvents: fetchOwnEventsMock,
+  fetchProfileEvents: fetchProfileEventsMock,
 }));
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,6 +32,8 @@ function event(overrides: Partial<NostrEvent> = {}): NostrEvent {
 describe("loadOwnPosts", () => {
   beforeEach(() => {
     fetchOwnEventsMock.mockReset();
+    fetchProfileEventsMock.mockReset();
+    fetchProfileEventsMock.mockResolvedValue([]);
   });
 
   it("指定 pubkey で取得し、写真のある投稿だけを新しい順のまま返す", async () => {
@@ -61,5 +65,28 @@ describe("loadOwnPosts", () => {
   it("取得失敗は throw を伝える", async () => {
     fetchOwnEventsMock.mockRejectedValue(new Error("no relay reachable"));
     await expect(loadOwnPosts(PUBKEY)).rejects.toThrow("no relay reachable");
+  });
+
+  it("kind:0 に名前があれば authorLabel を名前で出す", async () => {
+    fetchOwnEventsMock.mockResolvedValue([event()]);
+    fetchProfileEventsMock.mockResolvedValue([
+      event({
+        id: "profile",
+        kind: 0,
+        tags: [],
+        content: JSON.stringify({ name: "まぼろし太郎" }),
+      }),
+    ]);
+    const posts = await loadOwnPosts(PUBKEY);
+    expect(fetchProfileEventsMock).toHaveBeenCalledWith([PUBKEY]);
+    expect(posts[0]?.authorLabel).toBe("まぼろし太郎");
+  });
+
+  it("プロフィールの取得に失敗しても投稿は短縮表示のまま返る", async () => {
+    fetchOwnEventsMock.mockResolvedValue([event()]);
+    fetchProfileEventsMock.mockRejectedValue(new Error("no relay reachable"));
+    const posts = await loadOwnPosts(PUBKEY);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.authorLabel).not.toBe("まぼろし太郎");
   });
 });
