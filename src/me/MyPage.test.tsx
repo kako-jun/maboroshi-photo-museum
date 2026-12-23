@@ -1,0 +1,262 @@
+// MyPage の鍵の状態表示・鍵の操作・自分の投稿一覧を検証する。
+// 取得層（browse/own-feed）はモックし、鍵は実 keys.ts（localStorage）を使う。
+const { loadOwnPostsMock } = vi.hoisted(() => ({
+  loadOwnPostsMock: vi.fn(),
+}));
+
+vi.mock("../browse/own-feed.ts", () => ({
+  loadOwnPosts: loadOwnPostsMock,
+}));
+
+import { fireEvent, render, screen } from "@testing-library/react";
+import { nip19 } from "nostr-tools";
+import { getPublicKey } from "nostr-tools/pure";
+import { bytesToHex } from "nostr-tools/utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PhotoPost } from "../browse/parse.ts";
+import { setUseNip07 } from "../nostr/keys.ts";
+import MyPage from "./MyPage.tsx";
+
+// 固定 sk = 0x01,0x02,...,0x20（32 bytes）。ダミー値（keys.test.ts と同じ）。
+const FIXED_SK = new Uint8Array(Array.from({ length: 32 }, (_, i) => i + 1));
+const FIXED_PUBKEY = getPublicKey(FIXED_SK);
+const FIXED_NPUB = nip19.npubEncode(FIXED_PUBKEY);
+const FIXED_NSEC = nip19.nsecEncode(FIXED_SK);
+
+const EXT_PUBKEY = "ab".repeat(32);
+const EXT_NPUB = nip19.npubEncode(EXT_PUBKEY);
+
+// 取り込みで切り替える先の、もう一つのダミー鍵。
+const OTHER_SK = new Uint8Array(Array.from({ length: 32 }, (_, i) => i + 33));
+const OTHER_PUBKEY = getPublicKey(OTHER_SK);
+const OTHER_NPUB = nip19.npubEncode(OTHER_PUBKEY);
+const OTHER_NSEC = nip19.nsecEncode(OTHER_SK);
+
+const POST: PhotoPost = {
+  id: "id-1",
+  pubkey: FIXED_PUBKEY,
+  authorLabel: "01234567…cdef",
+  createdAt: 1766625000,
+  dateLabel: "2026年12月24日 10:30",
+  caption: "閉店した駅前食堂",
+  imageUrls: ["https://example.com/shop.jpg"],
+};
+
+function storeLocalKey() {
+  window.localStorage.setItem("maboroshi:sk", bytesToHex(FIXED_SK));
+}
+
+function stubNip07() {
+  (window as unknown as { nostr?: unknown }).nostr = {
+    getPublicKey: async () => EXT_PUBKEY,
+    signEvent: async (event: unknown) => event,
+  };
+}
+
+function clearNip07() {
+  delete (window as unknown as { nostr?: unknown }).nostr;
+}
+
+describe("MyPage", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    clearNip07();
+    loadOwnPostsMock.mockReset();
+    loadOwnPostsMock.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    window.localStorage.clear();
+    clearNip07();
+  });
+
+  it("鍵が無い場合は鍵の用意を案内し、投稿一覧の代わりに案内を出す", async () => {
+    render(<MyPage />);
+    expect(await screen.findByText("はじめに、投稿用の鍵を用意します。")).toBeInTheDocument();
+    expect(screen.getByText("鍵を用意すると、あなたの投稿がここに並びます。")).toBeInTheDocument();
+    expect(loadOwnPostsMock).not.toHaveBeenCalled();
+  });
+
+  it("鍵の用意（新規作成）をすると、その場でローカル鍵の表示に切り替わる", async () => {
+    render(<MyPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "新しい鍵を作る" }));
+    expect(await screen.findByText(/このブラウザに保存されている鍵（ローカル鍵）で投稿します/)).toBeInTheDocument();
+    expect(screen.getByLabelText("あなたの公開鍵（npub）")).toBeInTheDocument();
+  });
+
+  it("ローカル鍵があれば状態と npub と自分の投稿を出す", async () => {
+    storeLocalKey();
+    loadOwnPostsMock.mockResolvedValue([POST]);
+    render(<MyPage />);
+    expect(await screen.findByText(/このブラウザに保存されている鍵（ローカル鍵）で投稿します/)).toBeInTheDocument();
+    expect(screen.getByLabelText("あなたの公開鍵（npub）")).toHaveValue(FIXED_NPUB);
+    expect(loadOwnPostsMock).toHaveBeenCalledWith(FIXED_PUBKEY);
+    const img = await screen.findByRole("img");
+    expect(img).toHaveAttribute("src", "https://example.com/shop.jpg");
+    expect(screen.getByText("閉店した駅前食堂")).toBeInTheDocument();
+    expect(screen.getByText("2026年12月24日 10:30")).toBeInTheDocument();
+  });
+
+  it("投稿が0件なら「まだ投稿がありません」を出す", async () => {
+    storeLocalKey();
+    render(<MyPage />);
+    expect(await screen.findByText(/まだ投稿がありません/)).toBeInTheDocument();
+  });
+
+  it("取得失敗なら失敗表示と再読み込みボタンを出し、再試行で成功する", async () => {
+    storeLocalKey();
+    loadOwnPostsMock
+      .mockRejectedValueOnce(new Error("no relay reachable"))
+      .mockResolvedValue([POST]);
+    render(<MyPage />);
+    const button = await screen.findByRole("button", { name: "もう一度読み込む" });
+    fireEvent.click(button);
+    const img = await screen.findByRole("img");
+    expect(img).toHaveAttribute("src", "https://example.com/shop.jpg");
+    expect(loadOwnPostsMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("公開鍵のコピーボタンで npub をクリップボードへ渡す", async () => {
+    storeLocalKey();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    render(<MyPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "公開鍵をコピーする" }));
+    expect(writeText).toHaveBeenCalledWith(FIXED_NPUB);
+    expect(await screen.findByText("コピーしました。")).toBeInTheDocument();
+  });
+
+  it("nsec を取り込むと、その鍵の npub と投稿に切り替わる", async () => {
+    render(<MyPage />);
+    // 未鍵なのでまず KeySetup が出る。そこの取り込みフォームを使う。
+    const textarea = await screen.findByLabelText("すでに鍵（nsec）を持っている場合");
+    fireEvent.change(textarea, { target: { value: FIXED_NSEC } });
+    fireEvent.click(screen.getByRole("button", { name: "nsec を取り込む" }));
+    expect(await screen.findByText(/このブラウザに保存されている鍵（ローカル鍵）で投稿します/)).toBeInTheDocument();
+    expect(screen.getByLabelText("あなたの公開鍵（npub）")).toHaveValue(FIXED_NPUB);
+    expect(loadOwnPostsMock).toHaveBeenCalledWith(FIXED_PUBKEY);
+  });
+
+  it("鍵を作り直すと二段階確認のうえで npub が変わる", async () => {
+    storeLocalKey();
+    render(<MyPage />);
+    expect(await screen.findByLabelText("あなたの公開鍵（npub）")).toHaveValue(FIXED_NPUB);
+    fireEvent.click(screen.getByRole("button", { name: "新しい鍵を作り直す" }));
+    // 確認前はまだ前の鍵のまま。
+    expect(screen.getByLabelText("あなたの公開鍵（npub）")).toHaveValue(FIXED_NPUB);
+    fireEvent.click(screen.getByRole("button", { name: "本当に新しい鍵を作る" }));
+    await screen.findByText(/このブラウザに保存されている鍵（ローカル鍵）で投稿します/);
+    const npub = (screen.getByLabelText("あなたの公開鍵（npub）") as HTMLTextAreaElement).value;
+    expect(npub).not.toBe(FIXED_NPUB);
+    expect(npub.startsWith("npub1")).toBe(true);
+  });
+
+  it("NIP-07 が有効なら拡張の鍵の状態と npub を出し、その pubkey で投稿を取る", async () => {
+    stubNip07();
+    setUseNip07(true);
+    render(<MyPage />);
+    expect(await screen.findByText(/ブラウザ拡張（NIP-07）の鍵で投稿します/)).toBeInTheDocument();
+    expect(screen.getByLabelText("あなたの公開鍵（npub）")).toHaveValue(EXT_NPUB);
+    expect(loadOwnPostsMock).toHaveBeenCalledWith(EXT_PUBKEY);
+    // ローカル鍵の控えは出さない（秘密鍵は拡張の中）。
+    expect(screen.queryByText("鍵の控え（nsec）を表示する")).not.toBeInTheDocument();
+  });
+
+  it("NIP-07 を選んだのに拡張が無い場合は案内を出し、やめるとローカル鍵に切り替わる", async () => {
+    storeLocalKey();
+    setUseNip07(true);
+    render(<MyPage />);
+    expect(await screen.findByText(/ブラウザ拡張（NIP-07）の鍵を使う設定になっていますが、拡張が見つかりません/)).toBeInTheDocument();
+    expect(loadOwnPostsMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "ブラウザ拡張の鍵を使うのをやめる" }));
+    expect(await screen.findByText(/このブラウザに保存されている鍵（ローカル鍵）で投稿します/)).toBeInTheDocument();
+    expect(screen.getByLabelText("あなたの公開鍵（npub）")).toHaveValue(FIXED_NPUB);
+  });
+
+  it("NIP-07 を選んだのに拡張が無く、ローカル鍵も無い場合は、未用意ではなく NIP-07 の案内を出す", async () => {
+    setUseNip07(true);
+    render(<MyPage />);
+    // 単なる未用意（KeySetup）ではなく、NIP-07 を選んだが使えていない旨の説明が出る。
+    expect(await screen.findByText(/ブラウザ拡張（NIP-07）の鍵を使う設定になっていますが、拡張が見つかりません/)).toBeInTheDocument();
+    expect(screen.getByText(/やめると、新しい鍵の用意に進めます/)).toBeInTheDocument();
+    expect(screen.queryByText("はじめに、投稿用の鍵を用意します。")).not.toBeInTheDocument();
+    expect(loadOwnPostsMock).not.toHaveBeenCalled();
+    // 復帰の案内: やめると鍵の用意に進める。
+    fireEvent.click(screen.getByRole("button", { name: "ブラウザ拡張の鍵を使うのをやめる" }));
+    expect(await screen.findByText("はじめに、投稿用の鍵を用意します。")).toBeInTheDocument();
+  });
+
+  it("既存のローカル鍵がある状態での nsec 取り込みは、確認を挟んでから切り替わる", async () => {
+    storeLocalKey();
+    render(<MyPage />);
+    expect(await screen.findByLabelText("あなたの公開鍵（npub）")).toHaveValue(FIXED_NPUB);
+    const textarea = screen.getByLabelText("すでに鍵（nsec）を持っている場合");
+    fireEvent.change(textarea, { target: { value: OTHER_NSEC } });
+    fireEvent.click(screen.getByRole("button", { name: "nsec を取り込む" }));
+    // 確認が出て、まだ前の鍵のまま。
+    expect(await screen.findByText(/取り込むと、投稿に使う鍵が取り込んだ鍵に切り替わります/)).toBeInTheDocument();
+    expect(screen.getByText(/今の鍵の控え（nsec）を取っていないと、前の鍵では二度と投稿できなくなります/)).toBeInTheDocument();
+    expect(screen.getByLabelText("あなたの公開鍵（npub）")).toHaveValue(FIXED_NPUB);
+    fireEvent.click(screen.getByRole("button", { name: "本当に取り込む" }));
+    expect(await screen.findByText(/このブラウザに保存されている鍵（ローカル鍵）で投稿します/)).toBeInTheDocument();
+    expect(screen.getByLabelText("あなたの公開鍵（npub）")).toHaveValue(OTHER_NPUB);
+    // 投稿の読み直しは鍵の切り替わり後に走るので、呼び出しを待って固定する。
+    await vi.waitFor(() => {
+      expect(loadOwnPostsMock).toHaveBeenCalledWith(OTHER_PUBKEY);
+    });
+  });
+
+  it("nsec 取り込みの確認でやめると、鍵は切り替わらない", async () => {
+    storeLocalKey();
+    render(<MyPage />);
+    expect(await screen.findByLabelText("あなたの公開鍵（npub）")).toHaveValue(FIXED_NPUB);
+    const textarea = screen.getByLabelText("すでに鍵（nsec）を持っている場合");
+    fireEvent.change(textarea, { target: { value: OTHER_NSEC } });
+    fireEvent.click(screen.getByRole("button", { name: "nsec を取り込む" }));
+    expect(await screen.findByText(/取り込むと、投稿に使う鍵が取り込んだ鍵に切り替わります/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "やめる" }));
+    // 確認が閉じて取り込みボタンに戻り、鍵は前のまま。
+    expect(screen.getByRole("button", { name: "nsec を取り込む" })).toBeInTheDocument();
+    expect(screen.getByLabelText("あなたの公開鍵（npub）")).toHaveValue(FIXED_NPUB);
+  });
+
+  it("NIP-07 利用中の nsec 取り込みは、拡張側の鍵が残る旨の確認を挟んでから切り替わる", async () => {
+    stubNip07();
+    setUseNip07(true);
+    render(<MyPage />);
+    expect(await screen.findByText(/ブラウザ拡張（NIP-07）の鍵で投稿します/)).toBeInTheDocument();
+    const textarea = screen.getByLabelText("すでに鍵（nsec）を持っている場合");
+    fireEvent.change(textarea, { target: { value: OTHER_NSEC } });
+    fireEvent.click(screen.getByRole("button", { name: "nsec を取り込む" }));
+    expect(await screen.findByText(/取り込むと、投稿に使う鍵が取り込んだ鍵に切り替わります/)).toBeInTheDocument();
+    expect(screen.getByText(/拡張側の鍵は拡張の中に残るので/)).toBeInTheDocument();
+    expect(screen.queryByText(/二度と投稿できなくなります/)).not.toBeInTheDocument();
+    // 確認前はまだ拡張の鍵のまま。
+    expect(screen.getByLabelText("あなたの公開鍵（npub）")).toHaveValue(EXT_NPUB);
+    fireEvent.click(screen.getByRole("button", { name: "本当に取り込む" }));
+    expect(await screen.findByText(/このブラウザに保存されている鍵（ローカル鍵）で投稿します/)).toBeInTheDocument();
+    expect(screen.getByLabelText("あなたの公開鍵（npub）")).toHaveValue(OTHER_NPUB);
+  });
+
+  it("ローカル鍵での作り直しは、控えが無いと前の鍵で投稿できなくなる旨を警告する", async () => {
+    storeLocalKey();
+    render(<MyPage />);
+    expect(await screen.findByLabelText("あなたの公開鍵（npub）")).toHaveValue(FIXED_NPUB);
+    fireEvent.click(screen.getByRole("button", { name: "新しい鍵を作り直す" }));
+    expect(await screen.findByText(/今の鍵の控え（nsec）を取っていないと、前の鍵では二度と投稿できなくなります/)).toBeInTheDocument();
+  });
+
+  it("NIP-07 利用中の作り直しは、拡張側の鍵が残り選び直せば戻れる旨を伝える", async () => {
+    stubNip07();
+    setUseNip07(true);
+    render(<MyPage />);
+    expect(await screen.findByText(/ブラウザ拡張（NIP-07）の鍵で投稿します/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "新しい鍵を作り直す" }));
+    const note = await screen.findByText(/拡張側の鍵は拡張の中に残るので/);
+    expect(note.textContent).toMatch(/「ブラウザ拡張（NIP-07）の鍵を使う」を選び直せば、前の鍵でも投稿できます/);
+    expect(screen.queryByText(/二度と投稿できなくなります/)).not.toBeInTheDocument();
+  });
+});

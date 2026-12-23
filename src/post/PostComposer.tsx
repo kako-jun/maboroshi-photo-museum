@@ -26,20 +26,16 @@ import { PLACES, findPlace } from "../data/places.ts";
 import { publishEvent } from "../nostr/client.ts";
 import { buildPhotoPostTemplate, type PostImage } from "../nostr/events.ts";
 import {
-  exportNsec,
-  generateAndStoreSecretKey,
   getPublicKeyHex,
-  hasNip07,
   hasStoredKey,
-  importNsec,
   isNip07Enabled,
-  setUseNip07,
   signTemplate,
 } from "../nostr/keys.ts";
 import { uploadImage } from "../nostr/upload.ts";
 import type { FaceRect } from "../revive/face-mask.ts";
 import { clipRectToImage } from "../revive/face-mask.ts";
 import { probeImageFile } from "./apply-face-mask.ts";
+import { KeySetup, NsecBackup, useNip07Available } from "./KeySetup.tsx";
 import { preprocessImage } from "./preprocess.ts";
 
 /** 顔マスクの枠1件。矩形は処理後画像（長辺上限に縮小後）の座標系。 */
@@ -77,29 +73,6 @@ type Phase =
   | { status: "working"; label: string }
   | { status: "done" }
   | { status: "error"; message: string };
-
-/**
- * NIP-07 拡張の有無。拡張の注入はページの読み込みより遅れることがあるため、
- * マウント後もしばらく（500ms 間隔で最大20回）再検出する。
- */
-function useNip07Available(): boolean {
-  const [available, setAvailable] = useState<boolean>(() => hasNip07());
-  useEffect(() => {
-    if (available) return;
-    let tries = 0;
-    const id = window.setInterval(() => {
-      tries += 1;
-      if (hasNip07()) {
-        setAvailable(true);
-        window.clearInterval(id);
-      } else if (tries >= 20) {
-        window.clearInterval(id);
-      }
-    }, 500);
-    return () => window.clearInterval(id);
-  }, [available]);
-  return available;
-}
 
 /** 枠の表示名（「自動検出の顔 1」「手動のマスク 2」）。同種の中で数える。 */
 function boxLabel(photo: SelectedPhoto, box: MaskBox): string {
@@ -734,96 +707,3 @@ export default function PostComposer() {
   );
 }
 
-/** 未鍵の初回に出す、鍵の用意フロー（新規作成／NIP-07／nsec 取り込み）。 */
-function KeySetup({
-  onReady,
-  nip07Available,
-}: {
-  onReady: () => void;
-  nip07Available: boolean;
-}) {
-  const [nsec, setNsec] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  function handleCreate() {
-    generateAndStoreSecretKey();
-    onReady();
-  }
-
-  function handleUseNip07() {
-    setUseNip07(true);
-    onReady();
-  }
-
-  function handleImport() {
-    try {
-      importNsec(nsec);
-      onReady();
-    } catch {
-      setError("nsec を読み取れませんでした。文字列を確認してください。");
-    }
-  }
-
-  return (
-    <div className="post-card">
-      <p className="post-done-title">はじめに、投稿用の鍵を用意します。</p>
-      <p className="post-note">
-        まぼろし写真館の投稿は Nostr の鍵で署名します。鍵はこのブラウザの中にだけ保存され、
-        サーバには送られません。
-      </p>
-
-      <button type="button" className="post-submit" onClick={handleCreate}>
-        新しい鍵を作る
-      </button>
-
-      {nip07Available && (
-        <button type="button" className="post-secondary" onClick={handleUseNip07}>
-          ブラウザ拡張（NIP-07）の鍵を使う
-        </button>
-      )}
-
-      <label className="post-label" htmlFor="post-nsec">
-        すでに鍵（nsec）を持っている場合
-      </label>
-      <textarea
-        id="post-nsec"
-        className="post-textarea"
-        value={nsec}
-        onChange={(e) => setNsec(e.target.value)}
-        placeholder="nsec1…"
-        rows={2}
-        autoComplete="off"
-      />
-      {error !== null && <p className="post-error">{error}</p>}
-      <button
-        type="button"
-        className="post-secondary"
-        onClick={handleImport}
-        disabled={nsec.trim() === ""}
-      >
-        nsec を取り込む
-      </button>
-    </div>
-  );
-}
-
-/** ローカル鍵の控え（nsec エクスポート）。無くすと投稿者として戻れなくなるため案内する。 */
-function NsecBackup() {
-  const [nsec, setNsec] = useState<string | null>(null);
-  return (
-    <details className="post-backup">
-      <summary>鍵の控え（nsec）を表示する</summary>
-      <p className="post-note">
-        この鍵が投稿者としてのあなたの証明です。ブラウザのデータを消すと鍵も消えるので、
-        大事な写真を投稿する前に控えておいてください。他人には見せないでください。
-      </p>
-      {nsec === null ? (
-        <button type="button" className="post-secondary" onClick={() => setNsec(exportNsec())}>
-          nsec を表示する
-        </button>
-      ) : (
-        <textarea className="post-textarea" value={nsec} readOnly rows={2} aria-label="秘密鍵（nsec）" />
-      )}
-    </details>
-  );
-}
