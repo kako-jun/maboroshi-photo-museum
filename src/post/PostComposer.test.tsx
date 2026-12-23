@@ -38,6 +38,7 @@ describe("PostComposer", () => {
   });
   afterEach(() => {
     window.localStorage.clear();
+    delete (window as unknown as { nostr?: unknown }).nostr;
   });
 
   it("鍵が無い初回は鍵の用意フローを案内し、投稿フォームは出さない", () => {
@@ -106,6 +107,47 @@ describe("PostComposer", () => {
     expect(published.content).toBe("閉店の年\nhttps://image.nostr.build/uploaded.jpg");
     expect(published.pubkey).toMatch(/^[0-9a-f]{64}$/);
     expect(published.sig).toMatch(/^[0-9a-f]{128}$/);
+  });
+
+  it("NIP-07 拡張の注入が遅れても、拡張ボタンが後から出る", async () => {
+    render(<PostComposer />);
+    expect(
+      screen.queryByRole("button", { name: "ブラウザ拡張（NIP-07）の鍵を使う" }),
+    ).not.toBeInTheDocument();
+
+    // 拡張が遅れて注入された状態を模す。
+    (window as unknown as { nostr?: unknown }).nostr = {
+      getPublicKey: async () => "a".repeat(64),
+      signEvent: async (event: unknown) => event,
+    };
+
+    await waitFor(
+      () => {
+        expect(
+          screen.getByRole("button", { name: "ブラウザ拡張（NIP-07）の鍵を使う" }),
+        ).toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
+  });
+
+  it("投稿ボタンを連続で押しても publish は1回だけ（二重送信防止）", async () => {
+    storeDummyKey();
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+    const submit = screen.getByRole("button", { name: "投稿する" });
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    expect(publishMock).toHaveBeenCalledTimes(1);
   });
 
   it("publish に失敗したらエラーを出し、フォームは残る", async () => {

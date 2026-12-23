@@ -36,6 +36,29 @@ type Phase =
   | { status: "done" }
   | { status: "error"; message: string };
 
+/**
+ * NIP-07 拡張の有無。拡張の注入はページの読み込みより遅れることがあるため、
+ * マウント後もしばらく（500ms 間隔で最大20回）再検出する。
+ */
+function useNip07Available(): boolean {
+  const [available, setAvailable] = useState<boolean>(() => hasNip07());
+  useEffect(() => {
+    if (available) return;
+    let tries = 0;
+    const id = window.setInterval(() => {
+      tries += 1;
+      if (hasNip07()) {
+        setAvailable(true);
+        window.clearInterval(id);
+      } else if (tries >= 20) {
+        window.clearInterval(id);
+      }
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [available]);
+  return available;
+}
+
 /** 場所ページの ?place= から初期選択を決める。定義に無い ID は先頭の場所に落とす。 */
 function initialPlaceId(): string {
   const fallback = PLACES[0]?.id ?? "";
@@ -54,6 +77,10 @@ export default function PostComposer() {
   const [phase, setPhase] = useState<Phase>({ status: "idle" });
   const photosRef = useRef<SelectedPhoto[]>([]);
   photosRef.current = photos;
+  // 二重送信防止の ref ガード。phase の state 反映は非同期なので、state だけでは
+  // 連続クリックの2回目が反映前に素通りしうる。送信中は ref で即座に弾く。
+  const submittingRef = useRef(false);
+  const nip07Available = useNip07Available();
 
   const place = findPlace(placeId);
   const working = phase.status === "working";
@@ -113,7 +140,8 @@ export default function PostComposer() {
   }
 
   async function handleSubmit() {
-    if (place === undefined || photos.length === 0 || working) return;
+    if (place === undefined || photos.length === 0 || working || submittingRef.current) return;
+    submittingRef.current = true;
     try {
       const images: PostImage[] = [];
       for (let i = 0; i < photos.length; i++) {
@@ -139,6 +167,8 @@ export default function PostComposer() {
         message:
           error instanceof Error ? error.message : "投稿に失敗しました。もう一度お試しください。",
       });
+    } finally {
+      submittingRef.current = false;
     }
   }
 
@@ -156,7 +186,7 @@ export default function PostComposer() {
     return (
       <KeySetup
         onReady={() => setKeyReady(true)}
-        nip07Available={hasNip07()}
+        nip07Available={nip07Available}
       />
     );
   }

@@ -103,6 +103,13 @@ describe("keys: ローカル鍵の保存（専用キーへの隔離）", () => {
     const second = getOrCreateSecretKey();
     expect(bytesToHex(second)).toBe(bytesToHex(first));
   });
+
+  it("壊れた hex が保存されていても例外を投げず null を返す", () => {
+    window.localStorage.setItem(SK_KEY, "not-a-hex-value");
+    expect(() => getStoredSecretKey()).not.toThrow();
+    expect(getStoredSecretKey()).toBeNull();
+    expect(hasStoredKey()).toBe(false);
+  });
 });
 
 describe("keys: nsec ラウンドトリップ", () => {
@@ -184,5 +191,41 @@ describe("keys: NIP-07（フラグの隔離＝アカウント分岐事故の防�
     await expect(getPublicKeyHex()).resolves.toBe(extPubkey);
     // 委譲経路ではローカル鍵をサイレント生成しない。
     expect(window.localStorage.getItem(SK_KEY)).toBeNull();
+  });
+
+  it("フラグが立っているのに拡張が無いと signTemplate は throw し、ローカル鍵を作らない", async () => {
+    // 拡張が注入されていない状態でフラグだけ立てる。
+    window.localStorage.setItem(USE_NIP07_KEY, "1");
+    expect(isNip07Enabled()).toBe(false);
+    await expect(signTemplate(TEMPLATE)).rejects.toThrow(/拡張/);
+    // 黙ってローカル鍵に落ちていないこと（アカウント分岐事故の防止）。
+    expect(window.localStorage.getItem(SK_KEY)).toBeNull();
+  });
+
+  it("フラグが立っているのに拡張が無いと getPublicKeyHex は throw し、ローカル鍵を作らない", async () => {
+    window.localStorage.setItem(USE_NIP07_KEY, "1");
+    await expect(getPublicKeyHex()).rejects.toThrow(/拡張/);
+    expect(window.localStorage.getItem(SK_KEY)).toBeNull();
+  });
+
+  it("generateAndStoreSecretKey は NIP-07 フラグを解除する（いま用意した鍵を使う状態に揃える）", () => {
+    stubNip07("a".repeat(64));
+    setUseNip07(true);
+    expect(isNip07Enabled()).toBe(true);
+    generateAndStoreSecretKey();
+    expect(window.localStorage.getItem(USE_NIP07_KEY)).toBeNull();
+    expect(isNip07Enabled()).toBe(false);
+    expect(hasStoredKey()).toBe(true);
+  });
+
+  it("importNsec は NIP-07 フラグを解除する（いま取り込んだ鍵を使う状態に揃える）", () => {
+    stubNip07("a".repeat(64));
+    setUseNip07(true);
+    window.localStorage.setItem(SK_KEY, bytesToHex(FIXED_SK));
+    const nsec = exportNsec();
+    importNsec(nsec);
+    expect(window.localStorage.getItem(USE_NIP07_KEY)).toBeNull();
+    expect(isNip07Enabled()).toBe(false);
+    expect(bytesToHex(getStoredSecretKey() as Uint8Array)).toBe(bytesToHex(FIXED_SK));
   });
 });

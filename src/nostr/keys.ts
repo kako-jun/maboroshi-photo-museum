@@ -41,18 +41,27 @@ function getLS(): Storage | null {
 // より安全には NIP-07 拡張（window.nostr）に署名を委譲するのが推奨。
 // setUseNip07(true) で NIP-07 を優先できる。
 
-/** 新しい秘密鍵を生成し、hex 文字列で localStorage に保存して返す。 */
+/**
+ * 新しい秘密鍵を生成し、hex 文字列で localStorage に保存して返す。
+ * 「いま用意した鍵を使う」状態に揃えるため、NIP-07 フラグは解除する
+ * （フラグが残っていると、以後の署名が拡張側の鍵に流れてアカウントが分岐する）。
+ */
 export function generateAndStoreSecretKey(): Uint8Array {
   const sk = generateSecretKey();
   getLS()?.setItem(SK_KEY, bytesToHex(sk));
+  setUseNip07(false);
   return sk;
 }
 
-/** 保存済みの秘密鍵を返す。無ければ null。 */
+/** 保存済みの秘密鍵を返す。無ければ null。保存値が壊れた hex の場合も例外を投げず null を返す。 */
 export function getStoredSecretKey(): Uint8Array | null {
   const hex = getLS()?.getItem(SK_KEY);
   if (hex === null || hex === undefined) return null;
-  return hexToBytes(hex);
+  try {
+    return hexToBytes(hex);
+  } catch {
+    return null;
+  }
 }
 
 /** 秘密鍵が保存済みか。 */
@@ -74,9 +83,28 @@ export function hasNip07(): boolean {
   return typeof window !== "undefined" && !!window.nostr;
 }
 
+/** NIP-07 を使う設定（フラグ）だけを見る。拡張の有無は含めない。 */
+function isNip07Selected(): boolean {
+  return getLS()?.getItem(USE_NIP07_KEY) === "1";
+}
+
 /** NIP-07 を使う設定が有効か（拡張があり、かつユーザーが選択済み）。専用キーから直読みする。 */
 export function isNip07Enabled(): boolean {
-  return hasNip07() && getLS()?.getItem(USE_NIP07_KEY) === "1";
+  return hasNip07() && isNip07Selected();
+}
+
+/**
+ * NIP-07 を使う設定なのに拡張が使えない場合は throw する。
+ * フラグが立っているのに拡張が無い状態で黙ってローカル鍵に落とすと、知らないうちに
+ * 新規ローカル鍵が生成されて別 pubkey で投稿してしまう（アカウント分岐事故）。
+ * 署名・公開鍵取得の入口では必ずこの検査を通し、ユーザーに知らせる。
+ */
+function assertNip07AvailableIfSelected(): void {
+  if (isNip07Selected() && !hasNip07()) {
+    throw new Error(
+      "ブラウザ拡張の鍵を使う設定になっていますが、拡張（NIP-07）が見つかりません。拡張を有効にしてから、もう一度お試しください。",
+    );
+  }
 }
 
 /** NIP-07 を使うかどうかを設定する。sk と同じく identity-critical なので専用キーで隔離する。 */
@@ -94,6 +122,7 @@ export function setUseNip07(use: boolean): void {
 
 /** 公開鍵（hex）を返す。NIP-07 有効ならそちら、無ければ保存鍵から導出。 */
 export async function getPublicKeyHex(): Promise<string> {
+  assertNip07AvailableIfSelected();
   if (isNip07Enabled() && window.nostr) {
     return window.nostr.getPublicKey();
   }
@@ -115,6 +144,7 @@ export function getExistingPublicKeyHex(): string | undefined {
  * NIP-07 有効なら拡張に委譲、無ければ保存鍵でローカル署名（finalizeEvent）。
  */
 export async function signTemplate(template: EventTemplate): Promise<NostrEvent> {
+  assertNip07AvailableIfSelected();
   if (isNip07Enabled() && window.nostr) {
     const signed = await window.nostr.signEvent(template);
     return signed as NostrEvent;
@@ -129,11 +159,16 @@ export function exportNsec(): string {
   return nip19.nsecEncode(getOrCreateSecretKey());
 }
 
-/** nsec をインポートして hex で localStorage に保存する。nsec でなければ throw。 */
+/**
+ * nsec をインポートして hex で localStorage に保存する。nsec でなければ throw。
+ * 「いま取り込んだ鍵を使う」状態に揃えるため、NIP-07 フラグは解除する
+ * （generateAndStoreSecretKey と同じ理由。アカウント分岐の防止）。
+ */
 export function importNsec(nsec: string): void {
   const decoded = nip19.decode(nsec.trim());
   if (decoded.type !== "nsec") {
     throw new Error("nsec ではありません");
   }
   getLS()?.setItem(SK_KEY, bytesToHex(decoded.data));
+  setUseNip07(false);
 }

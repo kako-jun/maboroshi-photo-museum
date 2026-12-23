@@ -7,7 +7,13 @@ function nowSec(): number {
   return Math.floor(Date.now() / 1000);
 }
 
-/** NIP-98 認証イベント（kind:27235、u / method タグ）を構築する。 */
+/**
+ * NIP-98 認証イベント（kind:27235、u / method タグ）を構築する。
+ *
+ * 備忘: NIP-98 には payload タグ（リクエストボディの sha256）も定義されているが、
+ * 現行の nostr.build では任意であり、hanoba の実績形でも省略しているため、ここでも載せない。
+ * アップロード先が payload を必須にする場合は、その時点で追加すること。
+ */
 export function buildNip98AuthEvent(url: string, method: string, createdAt?: number): EventTemplate {
   return {
     kind: 27235,
