@@ -1,0 +1,71 @@
+// PhotoFeed の3状態（読み込み中／0件・失敗／投稿あり）を検証する。
+// 読み込み層（browse/feed）はモックし、島の表示分岐だけを見る。
+const { loadFeedPostsMock } = vi.hoisted(() => ({
+  loadFeedPostsMock: vi.fn(),
+}));
+
+vi.mock("./feed.ts", () => ({
+  loadFeedPosts: loadFeedPostsMock,
+}));
+
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import PhotoFeed from "./PhotoFeed.tsx";
+import type { PhotoPost } from "./parse.ts";
+
+const POST: PhotoPost = {
+  id: "id-1",
+  pubkey: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  authorLabel: "01234567…cdef",
+  createdAt: 1766625000,
+  dateLabel: "2026年12月24日 10:30",
+  caption: "閉店した駅前食堂",
+  imageUrls: ["https://example.com/shop.jpg"],
+};
+
+describe("PhotoFeed", () => {
+  beforeEach(() => {
+    loadFeedPostsMock.mockReset();
+  });
+
+  it("取得が終わるまでは読み込み中を出す", () => {
+    loadFeedPostsMock.mockReturnValue(new Promise(() => {}));
+    render(<PhotoFeed />);
+    expect(screen.getByText("写真を集めています…")).toBeInTheDocument();
+  });
+
+  it("0件なら「まだ集まっていない」旨と投稿への誘導を出す", async () => {
+    loadFeedPostsMock.mockResolvedValue([]);
+    render(<PhotoFeed />);
+    expect(await screen.findByText(/まだ写真が集まっていません/)).toBeInTheDocument();
+  });
+
+  it("取得失敗なら失敗表示と再読み込みボタンを出す", async () => {
+    loadFeedPostsMock.mockRejectedValue(new Error("no relay reachable"));
+    render(<PhotoFeed />);
+    expect(await screen.findByText(/写真を読み込めませんでした/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "もう一度読み込む" })).toBeInTheDocument();
+  });
+
+  it("再読み込みボタンで取得を再実行し、成功すれば写真を出す", async () => {
+    loadFeedPostsMock
+      .mockRejectedValueOnce(new Error("no relay reachable"))
+      .mockResolvedValue([POST]);
+    render(<PhotoFeed />);
+    const button = await screen.findByRole("button", { name: "もう一度読み込む" });
+    fireEvent.click(button);
+    const img = await screen.findByRole("img");
+    expect(img).toHaveAttribute("src", "https://example.com/shop.jpg");
+    expect(loadFeedPostsMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("投稿があれば写真・キャプション・投稿者・日時を出す", async () => {
+    loadFeedPostsMock.mockResolvedValue([POST]);
+    render(<PhotoFeed />);
+    const img = await screen.findByRole("img");
+    expect(img).toHaveAttribute("src", "https://example.com/shop.jpg");
+    expect(screen.getByText("閉店した駅前食堂")).toBeInTheDocument();
+    expect(screen.getByText(/01234567…cdef/)).toBeInTheDocument();
+    expect(screen.getByText(/2026年12月24日 10:30/)).toBeInTheDocument();
+  });
+});
