@@ -80,6 +80,68 @@ body {
   margin: 4px 10px 10px;
 }
 
+/* 探すページ（SearchPage 島）。React 島が描くため、地の意匠はここに置く。
+   検索欄は投稿フォームの入力、場所カードは地図画面の一覧と同じ型に合わせ、
+   投稿カードと状態表示は .feed-* を共用する。 */
+.search-form {
+  display: flex;
+  gap: 10px;
+  margin: 0 16px 4px;
+}
+.search-input {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  font-family: var(--sans);
+  font-size: 15px;
+  color: var(--ink);
+  background: #fff;
+  border: 1.5px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.search-button {
+  flex: none;
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--ink);
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 22px;
+  cursor: pointer;
+}
+.search-section-title {
+  font-family: var(--serif);
+  font-size: 19px;
+  color: #4a3624;
+  margin: 22px 16px 10px;
+}
+.search-place {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  margin: 0 16px 10px;
+  padding: 13px 14px;
+  color: inherit;
+  text-decoration: none;
+}
+.search-place-name {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 16.5px;
+}
+.search-place-era {
+  flex: none;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
 /* わたしページ（鍵の状態・操作と自分の投稿）。React 島（MyPage）が描くため、
    鍵まわりは .post-*、投稿カードは .feed-* を共用し、ここには見出しだけ置く。 */
 .me-posts-title {

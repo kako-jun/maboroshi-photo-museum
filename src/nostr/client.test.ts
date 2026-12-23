@@ -13,8 +13,8 @@ vi.mock("nostr-tools/pool", () => ({
 }));
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fetchOwnEvents, fetchTaggedEvents } from "./client.ts";
-import { RELAYS, TAG_MABOROSHI } from "./constants.ts";
+import { fetchOwnEvents, fetchTaggedEvents, searchPosts } from "./client.ts";
+import { RELAYS, SEARCH_RELAYS, TAG_MABOROSHI } from "./constants.ts";
 import type { NostrEvent } from "./types.ts";
 
 function event(id: string, createdAt: number): NostrEvent {
@@ -106,5 +106,48 @@ describe("fetchOwnEvents", () => {
     querySyncMock.mockResolvedValue([]);
     listConnectionStatusMock.mockReturnValue(new Map(RELAYS.map((r) => [r, false])));
     await expect(fetchOwnEvents("mypubkey")).rejects.toThrow("no relay reachable");
+  });
+});
+
+describe("searchPosts", () => {
+  beforeEach(() => {
+    querySyncMock.mockReset();
+    listConnectionStatusMock.mockReset();
+    listConnectionStatusMock.mockReturnValue(new Map(SEARCH_RELAYS.map((r) => [r, true])));
+  });
+
+  it("検索リレーへだけ、kinds:[1] と #t タグと search で問い合わせる", async () => {
+    querySyncMock.mockResolvedValue([]);
+    await searchPosts("駅前食堂");
+    expect(querySyncMock).toHaveBeenCalledTimes(1);
+    expect(querySyncMock.mock.calls[0]?.[0]).toEqual([...SEARCH_RELAYS]);
+    expect(querySyncMock.mock.calls[0]?.[1]).toEqual({
+      kinds: [1],
+      "#t": [TAG_MABOROSHI],
+      search: "駅前食堂",
+      limit: 60,
+    });
+  });
+
+  it("重複イベントを id で一意化し、新しい順に並べる", async () => {
+    querySyncMock.mockResolvedValue([
+      event("a", 100),
+      event("b", 300),
+      event("a", 100),
+      event("c", 200),
+    ]);
+    const events = await searchPosts("食堂");
+    expect(events.map((e) => e.id)).toEqual(["b", "c", "a"]);
+  });
+
+  it("接続できたうえで 0 件なら空配列を返す", async () => {
+    querySyncMock.mockResolvedValue([]);
+    await expect(searchPosts("食堂")).resolves.toEqual([]);
+  });
+
+  it("検索リレーに接続できなければ throw する", async () => {
+    querySyncMock.mockResolvedValue([]);
+    listConnectionStatusMock.mockReturnValue(new Map(SEARCH_RELAYS.map((r) => [r, false])));
+    await expect(searchPosts("食堂")).rejects.toThrow("no relay reachable");
   });
 });
