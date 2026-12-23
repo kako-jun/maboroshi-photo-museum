@@ -1,8 +1,10 @@
-// MyPage の鍵の状態表示・鍵の操作・自分の投稿一覧を検証する。
-// 取得層（browse/own-feed）はモックし、鍵は実 keys.ts（localStorage）を使う。
-const { loadOwnPostsMock, loadAuthorNamesMock } = vi.hoisted(() => ({
+// MyPage の鍵の状態表示・鍵の操作・表示名の編集・自分の投稿一覧を検証する。
+// 取得層（browse/own-feed）と表示名まわり（browse/profiles）はモックし、
+// 鍵は実 keys.ts（localStorage）を使う。
+const { loadOwnPostsMock, loadAuthorNamesMock, saveDisplayNameMock } = vi.hoisted(() => ({
   loadOwnPostsMock: vi.fn(),
   loadAuthorNamesMock: vi.fn(),
+  saveDisplayNameMock: vi.fn(),
 }));
 
 vi.mock("../browse/own-feed.ts", () => ({
@@ -11,6 +13,7 @@ vi.mock("../browse/own-feed.ts", () => ({
 
 vi.mock("../browse/profiles.ts", () => ({
   loadAuthorNames: loadAuthorNamesMock,
+  saveDisplayName: saveDisplayNameMock,
 }));
 
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -70,6 +73,8 @@ describe("MyPage", () => {
     loadOwnPostsMock.mockResolvedValue([]);
     loadAuthorNamesMock.mockReset();
     loadAuthorNamesMock.mockResolvedValue(new Map());
+    saveDisplayNameMock.mockReset();
+    saveDisplayNameMock.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -118,6 +123,61 @@ describe("MyPage", () => {
     render(<MyPage />);
     expect(await screen.findByLabelText("あなたの公開鍵（npub）")).toHaveValue(FIXED_NPUB);
     expect(screen.queryByText("あなたの表示名")).not.toBeInTheDocument();
+  });
+
+  it("表示名の編集欄の初期値は、現在の名前になる", async () => {
+    storeLocalKey();
+    loadAuthorNamesMock.mockResolvedValue(new Map([[FIXED_PUBKEY, "まぼろし太郎"]]));
+    render(<MyPage />);
+    expect(await screen.findByLabelText("表示名を設定する")).toHaveValue("まぼろし太郎");
+  });
+
+  it("表示名を保存すると saveDisplayName が呼ばれ、成功表示とともに画面の表示名が更新される", async () => {
+    storeLocalKey();
+    loadAuthorNamesMock.mockResolvedValue(new Map([[FIXED_PUBKEY, "まぼろし太郎"]]));
+    render(<MyPage />);
+    const input = await screen.findByLabelText("表示名を設定する");
+    fireEvent.change(input, { target: { value: "まぼろし花子" } });
+    fireEvent.click(screen.getByRole("button", { name: "表示名を保存する" }));
+    expect(await screen.findByText("表示名を保存しました。")).toBeInTheDocument();
+    expect(saveDisplayNameMock).toHaveBeenCalledWith(FIXED_PUBKEY, "まぼろし花子");
+    // 表示側の「あなたの表示名」も新しい名前になる。
+    expect(screen.getByText("あなたの表示名")).toBeInTheDocument();
+    expect(screen.getByText("まぼろし花子")).toBeInTheDocument();
+  });
+
+  it("名前がまだ無い状態からでも、入力して保存できる", async () => {
+    storeLocalKey();
+    render(<MyPage />);
+    const input = await screen.findByLabelText("表示名を設定する");
+    expect(input).toHaveValue("");
+    fireEvent.change(input, { target: { value: "はじめての名前" } });
+    fireEvent.click(screen.getByRole("button", { name: "表示名を保存する" }));
+    expect(await screen.findByText("表示名を保存しました。")).toBeInTheDocument();
+    expect(saveDisplayNameMock).toHaveBeenCalledWith(FIXED_PUBKEY, "はじめての名前");
+    expect(screen.getByText("はじめての名前")).toBeInTheDocument();
+  });
+
+  it("空の名前（空白だけも含む）では保存ボタンが無効で、その旨が出る", async () => {
+    storeLocalKey();
+    loadAuthorNamesMock.mockResolvedValue(new Map([[FIXED_PUBKEY, "まぼろし太郎"]]));
+    render(<MyPage />);
+    const input = await screen.findByLabelText("表示名を設定する");
+    fireEvent.change(input, { target: { value: "   " } });
+    expect(screen.getByRole("button", { name: "表示名を保存する" })).toBeDisabled();
+    expect(screen.getByText(/空では保存できません/)).toBeInTheDocument();
+    expect(saveDisplayNameMock).not.toHaveBeenCalled();
+  });
+
+  it("表示名の保存に失敗したら、失敗の表示を出す", async () => {
+    storeLocalKey();
+    saveDisplayNameMock.mockRejectedValue(new Error("no relay reachable"));
+    render(<MyPage />);
+    const input = await screen.findByLabelText("表示名を設定する");
+    fireEvent.change(input, { target: { value: "まぼろし太郎" } });
+    fireEvent.click(screen.getByRole("button", { name: "表示名を保存する" }));
+    expect(await screen.findByText("no relay reachable")).toBeInTheDocument();
+    expect(screen.queryByText("表示名を保存しました。")).not.toBeInTheDocument();
   });
 
   it("投稿が0件なら「まだ投稿がありません」を出す", async () => {

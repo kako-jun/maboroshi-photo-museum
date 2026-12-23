@@ -1,22 +1,35 @@
-// 表示名（kind:0）の解決を検証する。純粋関数（parseProfileName /
-// resolveProfileNames / applyAuthorNames）は直接、合成（loadAuthorNames /
-// withAuthorNames）は取得層（nostr/client）をモックして検証する。
-const { fetchProfileEventsMock } = vi.hoisted(() => ({
+// 表示名（kind:0）の解決と保存を検証する。純粋関数（parseProfileName /
+// resolveProfileNames / applyAuthorNames / mergeProfileName /
+// resolveLatestProfileContent）は直接、合成（loadAuthorNames /
+// withAuthorNames / loadOwnProfileContent / saveDisplayName）は取得層
+// （nostr/client）と署名（nostr/keys）をモックして検証する。
+const { fetchProfileEventsMock, publishEventMock, signTemplateMock } = vi.hoisted(() => ({
   fetchProfileEventsMock: vi.fn(),
+  publishEventMock: vi.fn(),
+  signTemplateMock: vi.fn(),
 }));
 
 vi.mock("../nostr/client.ts", () => ({
   fetchProfileEvents: fetchProfileEventsMock,
+  publishEvent: publishEventMock,
+}));
+
+vi.mock("../nostr/keys.ts", () => ({
+  signTemplate: signTemplateMock,
 }));
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { NostrEvent } from "../nostr/types.ts";
+import type { EventTemplate, NostrEvent } from "../nostr/types.ts";
 import type { PhotoPost } from "./parse.ts";
 import {
   applyAuthorNames,
   loadAuthorNames,
+  loadOwnProfileContent,
+  mergeProfileName,
   parseProfileName,
+  resolveLatestProfileContent,
   resolveProfileNames,
+  saveDisplayName,
   withAuthorNames,
 } from "./profiles.ts";
 
@@ -150,6 +163,152 @@ describe("loadAuthorNames", () => {
   it("取得失敗時は throw せず空 Map を返す", async () => {
     fetchProfileEventsMock.mockRejectedValue(new Error("no relay reachable"));
     await expect(loadAuthorNames([PK_A])).resolves.toEqual(new Map());
+  });
+});
+
+describe("mergeProfileName", () => {
+  it("既存の他の項目（about・picture 等）を保持し、name だけを差し替える", () => {
+    const existing = JSON.stringify({
+      name: "古い名前",
+      display_name: "古い表示名",
+      about: "自己紹介",
+      picture: "https://example.com/me.jpg",
+      nip05: "taro@example.com",
+    });
+    const merged = JSON.parse(mergeProfileName(existing, "新しい名前")) as Record<string, unknown>;
+    expect(merged).toEqual({
+      name: "新しい名前",
+      display_name: "古い表示名",
+      about: "自己紹介",
+      picture: "https://example.com/me.jpg",
+      nip05: "taro@example.com",
+    });
+  });
+
+  it("kind:0 がまだ無い（null）場合は name だけの content になる", () => {
+    expect(JSON.parse(mergeProfileName(null, "まぼろし太郎"))).toEqual({ name: "まぼろし太郎" });
+  });
+
+  it("壊れた JSON の既存 content は空として扱い、name だけにする", () => {
+    expect(JSON.parse(mergeProfileName("{broken json", "太郎"))).toEqual({ name: "太郎" });
+  });
+
+  it("オブジェクトでない JSON の既存 content は空として扱う", () => {
+    expect(JSON.parse(mergeProfileName(JSON.stringify("ただの文字列"), "太郎"))).toEqual({
+      name: "太郎",
+    });
+    expect(JSON.parse(mergeProfileName("null", "太郎"))).toEqual({ name: "太郎" });
+    expect(JSON.parse(mergeProfileName(JSON.stringify([1, 2]), "太郎"))).toEqual({ name: "太郎" });
+  });
+
+  it("新しい名前は前後の空白を除いて入れる", () => {
+    expect(JSON.parse(mergeProfileName(null, "  太郎  "))).toEqual({ name: "太郎" });
+  });
+
+  it("入力の既存 content は変更しない（文字列なので当然だが、再パースしても元のまま）", () => {
+    const existing = JSON.stringify({ about: "自己紹介" });
+    mergeProfileName(existing, "太郎");
+    expect(JSON.parse(existing)).toEqual({ about: "自己紹介" });
+  });
+});
+
+describe("resolveLatestProfileContent", () => {
+  it("指定 pubkey の最新の kind:0 の content を返す（名前が無くても返す）", () => {
+    const content = resolveLatestProfileContent(
+      [
+        profileEvent({ id: "old", created_at: 100, content: JSON.stringify({ name: "古い" }) }),
+        profileEvent({ id: "new", created_at: 200, content: JSON.stringify({ about: "名無し" }) }),
+      ],
+      PK_A,
+    );
+    expect(content).toBe(JSON.stringify({ about: "名無し" }));
+  });
+
+  it("該当する kind:0 が無ければ null", () => {
+    expect(resolveLatestProfileContent([], PK_A)).toBeNull();
+    expect(resolveLatestProfileContent([profileEvent({ pubkey: PK_B })], PK_A)).toBeNull();
+    expect(resolveLatestProfileContent([profileEvent({ kind: 1 })], PK_A)).toBeNull();
+  });
+});
+
+describe("loadOwnProfileContent", () => {
+  beforeEach(() => {
+    fetchProfileEventsMock.mockReset();
+  });
+
+  it("自分の pubkey で取得し、最新の kind:0 の content を返す", async () => {
+    fetchProfileEventsMock.mockResolvedValue([
+      profileEvent({ id: "old", created_at: 100, content: JSON.stringify({ name: "古い" }) }),
+      profileEvent({ id: "new", created_at: 200, content: JSON.stringify({ name: "新しい" }) }),
+    ]);
+    await expect(loadOwnProfileContent(PK_A)).resolves.toBe(JSON.stringify({ name: "新しい" }));
+    expect(fetchProfileEventsMock).toHaveBeenCalledWith([PK_A]);
+  });
+
+  it("kind:0 がまだ無ければ null", async () => {
+    fetchProfileEventsMock.mockResolvedValue([]);
+    await expect(loadOwnProfileContent(PK_A)).resolves.toBeNull();
+  });
+
+  it("取得失敗時は throw する（空として扱わない）", async () => {
+    fetchProfileEventsMock.mockRejectedValue(new Error("no relay reachable"));
+    await expect(loadOwnProfileContent(PK_A)).rejects.toThrow("no relay reachable");
+  });
+});
+
+describe("saveDisplayName", () => {
+  beforeEach(() => {
+    fetchProfileEventsMock.mockReset();
+    publishEventMock.mockReset();
+    signTemplateMock.mockReset();
+    signTemplateMock.mockImplementation(async (template: EventTemplate) => ({
+      id: "signed-id",
+      pubkey: PK_A,
+      sig: "sig",
+      ...template,
+    }));
+    publishEventMock.mockResolvedValue(undefined);
+  });
+
+  it("既存 kind:0 の他の項目を保持し、name だけ差し替えた kind:0 を署名・公開する", async () => {
+    fetchProfileEventsMock.mockResolvedValue([
+      profileEvent({
+        content: JSON.stringify({ name: "古い名前", about: "自己紹介", picture: "https://example.com/me.jpg" }),
+      }),
+    ]);
+    await saveDisplayName(PK_A, "新しい名前");
+    expect(signTemplateMock).toHaveBeenCalledTimes(1);
+    const template = signTemplateMock.mock.calls[0]?.[0] as EventTemplate;
+    expect(template.kind).toBe(0);
+    expect(template.tags).toEqual([]);
+    expect(JSON.parse(template.content)).toEqual({
+      name: "新しい名前",
+      about: "自己紹介",
+      picture: "https://example.com/me.jpg",
+    });
+    expect(publishEventMock).toHaveBeenCalledTimes(1);
+    expect(publishEventMock).toHaveBeenCalledWith(expect.objectContaining({ id: "signed-id", kind: 0 }));
+  });
+
+  it("kind:0 がまだ無い場合は name だけの content で公開する", async () => {
+    fetchProfileEventsMock.mockResolvedValue([]);
+    await saveDisplayName(PK_A, "まぼろし太郎");
+    const template = signTemplateMock.mock.calls[0]?.[0] as EventTemplate;
+    expect(JSON.parse(template.content)).toEqual({ name: "まぼろし太郎" });
+    expect(publishEventMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("最新の kind:0 の取得に失敗したら、署名・公開をせず throw する（他の項目を消さない）", async () => {
+    fetchProfileEventsMock.mockRejectedValue(new Error("no relay reachable"));
+    await expect(saveDisplayName(PK_A, "新しい名前")).rejects.toThrow("no relay reachable");
+    expect(signTemplateMock).not.toHaveBeenCalled();
+    expect(publishEventMock).not.toHaveBeenCalled();
+  });
+
+  it("公開に失敗したら throw する", async () => {
+    fetchProfileEventsMock.mockResolvedValue([]);
+    publishEventMock.mockRejectedValue(new Error("publish failed"));
+    await expect(saveDisplayName(PK_A, "太郎")).rejects.toThrow("publish failed");
   });
 });
 
