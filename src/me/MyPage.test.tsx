@@ -1,11 +1,16 @@
 // MyPage の鍵の状態表示・鍵の操作・自分の投稿一覧を検証する。
 // 取得層（browse/own-feed）はモックし、鍵は実 keys.ts（localStorage）を使う。
-const { loadOwnPostsMock } = vi.hoisted(() => ({
+const { loadOwnPostsMock, loadAuthorNamesMock } = vi.hoisted(() => ({
   loadOwnPostsMock: vi.fn(),
+  loadAuthorNamesMock: vi.fn(),
 }));
 
 vi.mock("../browse/own-feed.ts", () => ({
   loadOwnPosts: loadOwnPostsMock,
+}));
+
+vi.mock("../browse/profiles.ts", () => ({
+  loadAuthorNames: loadAuthorNamesMock,
 }));
 
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -63,6 +68,8 @@ describe("MyPage", () => {
     clearNip07();
     loadOwnPostsMock.mockReset();
     loadOwnPostsMock.mockResolvedValue([]);
+    loadAuthorNamesMock.mockReset();
+    loadAuthorNamesMock.mockResolvedValue(new Map());
   });
 
   afterEach(() => {
@@ -95,6 +102,22 @@ describe("MyPage", () => {
     expect(img).toHaveAttribute("src", "https://example.com/shop.jpg");
     expect(screen.getByText("閉店した駅前食堂")).toBeInTheDocument();
     expect(screen.getByText("2026年12月24日 10:30")).toBeInTheDocument();
+  });
+
+  it("kind:0 に自分の名前があれば、公開鍵と併せて表示名を出す", async () => {
+    storeLocalKey();
+    loadAuthorNamesMock.mockResolvedValue(new Map([[FIXED_PUBKEY, "まぼろし太郎"]]));
+    render(<MyPage />);
+    expect(await screen.findByText("あなたの表示名")).toBeInTheDocument();
+    expect(screen.getByText("まぼろし太郎")).toBeInTheDocument();
+    expect(loadAuthorNamesMock).toHaveBeenCalledWith([FIXED_PUBKEY]);
+  });
+
+  it("自分の名前が引けなければ表示名は出さない（公開鍵だけ出す）", async () => {
+    storeLocalKey();
+    render(<MyPage />);
+    expect(await screen.findByLabelText("あなたの公開鍵（npub）")).toHaveValue(FIXED_NPUB);
+    expect(screen.queryByText("あなたの表示名")).not.toBeInTheDocument();
   });
 
   it("投稿が0件なら「まだ投稿がありません」を出す", async () => {

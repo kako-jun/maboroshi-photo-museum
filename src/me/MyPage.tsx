@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import { nip19 } from "nostr-tools";
 import { loadOwnPosts } from "../browse/own-feed.ts";
 import type { PhotoPost } from "../browse/parse.ts";
+import { loadAuthorNames } from "../browse/profiles.ts";
 import {
   generateAndStoreSecretKey,
   getPublicKeyHex,
@@ -161,6 +162,8 @@ function KeySection({
           : "このブラウザに保存されている鍵（ローカル鍵）で投稿します。"}
       </p>
 
+      <OwnName pubkey={keyInfo.pubkey} />
+
       <span className="post-label">あなたの公開鍵（npub）</span>
       <NpubDisplay pubkey={keyInfo.pubkey} />
 
@@ -194,6 +197,33 @@ function KeySection({
       <RecreateKey isNip07={isNip07} onDone={onChanged} />
       {!isNip07 && <NsecBackup />}
     </div>
+  );
+}
+
+/**
+ * 自分の表示名（kind:0）が引ければ、公開鍵の上に併せて出す。
+ * 名前が無い・取得できない場合は何も出さない（表示を壊さない）。
+ */
+function OwnName({ pubkey }: { pubkey: string }) {
+  const [name, setName] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setName(null);
+    loadAuthorNames([pubkey]).then((names) => {
+      if (!cancelled) setName(names.get(pubkey) ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [pubkey]);
+
+  if (name === null) return null;
+  return (
+    <>
+      <span className="post-label">あなたの表示名</span>
+      <p className="post-note">{name}</p>
+    </>
   );
 }
 

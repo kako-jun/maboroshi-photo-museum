@@ -8,6 +8,7 @@ import { fetchTaggedEvents } from "../nostr/client.ts";
 import type { NostrEvent } from "../nostr/types.ts";
 import type { PhotoMeta } from "../state/gauge.ts";
 import { parsePhotoMeta, parsePhotoPost, type PhotoPost } from "./parse.ts";
+import { applyAuthorNames, loadAuthorNames, withAuthorNames } from "./profiles.ts";
 
 /** 場所ページの表示データ。写真一覧と、ゲージ算出用の写真メタ（同じ投稿の組）。 */
 export interface PlacePosts {
@@ -42,11 +43,13 @@ function collectPlacePosts(events: readonly NostrEvent[]): Map<string, PlacePost
 
 /**
  * 指定した場所の写真投稿をリレーから取得する。
+ * 投稿者の表示名（kind:0）が引ければ authorLabel を名前で出す（profiles.ts）。
  * 取得失敗時は throw する（呼び出し側が失敗表示を出す）。
  */
 export async function loadPlacePosts(placeId: string, limit = 200): Promise<PlacePosts> {
   const events = await fetchTaggedEvents(limit);
-  return collectPlacePosts(events).get(placeId) ?? { posts: [], metas: [] };
+  const entry = collectPlacePosts(events).get(placeId) ?? { posts: [], metas: [] };
+  return { posts: await withAuthorNames(entry.posts), metas: entry.metas };
 }
 
 /**
@@ -58,5 +61,15 @@ export async function loadPlacePosts(placeId: string, limit = 200): Promise<Plac
  */
 export async function loadAllPlacePosts(limit = 200): Promise<ReadonlyMap<string, PlacePosts>> {
   const events = await fetchTaggedEvents(limit);
-  return collectPlacePosts(events);
+  const byPlace = collectPlacePosts(events);
+  // 表示名の解決は全場所ぶんまとめて1回だけ行う（場所ごとに取得を走らせない）。
+  const allPosts = [...byPlace.values()].flatMap((entry) => entry.posts);
+  if (allPosts.length === 0) return byPlace;
+  const names = await loadAuthorNames(allPosts.map((post) => post.pubkey));
+  if (names.size === 0) return byPlace;
+  const result = new Map<string, PlacePosts>();
+  for (const [placeId, entry] of byPlace) {
+    result.set(placeId, { posts: applyAuthorNames(entry.posts, names), metas: entry.metas });
+  }
+  return result;
 }

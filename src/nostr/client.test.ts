@@ -13,7 +13,7 @@ vi.mock("nostr-tools/pool", () => ({
 }));
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fetchOwnEvents, fetchTaggedEvents, searchPosts } from "./client.ts";
+import { fetchOwnEvents, fetchProfileEvents, fetchTaggedEvents, searchPosts } from "./client.ts";
 import { RELAYS, SEARCH_RELAYS, TAG_MABOROSHI } from "./constants.ts";
 import type { NostrEvent } from "./types.ts";
 
@@ -149,5 +149,36 @@ describe("searchPosts", () => {
     querySyncMock.mockResolvedValue([]);
     listConnectionStatusMock.mockReturnValue(new Map(SEARCH_RELAYS.map((r) => [r, false])));
     await expect(searchPosts("食堂")).rejects.toThrow("no relay reachable");
+  });
+});
+
+describe("fetchProfileEvents", () => {
+  beforeEach(() => {
+    querySyncMock.mockReset();
+    listConnectionStatusMock.mockReset();
+    listConnectionStatusMock.mockReturnValue(new Map(RELAYS.map((r) => [r, true])));
+  });
+
+  it("RELAYS へ kinds:[0] と authors で問い合わせ、limit は著者数の2倍にする", async () => {
+    querySyncMock.mockResolvedValue([]);
+    await fetchProfileEvents(["pk-a", "pk-b"]);
+    expect(querySyncMock).toHaveBeenCalledTimes(1);
+    expect(querySyncMock.mock.calls[0]?.[0]).toEqual(RELAYS);
+    expect(querySyncMock.mock.calls[0]?.[1]).toEqual({
+      kinds: [0],
+      authors: ["pk-a", "pk-b"],
+      limit: 4,
+    });
+  });
+
+  it("pubkey が空なら問い合わせず空配列を返す", async () => {
+    await expect(fetchProfileEvents([])).resolves.toEqual([]);
+    expect(querySyncMock).not.toHaveBeenCalled();
+  });
+
+  it("どのリレーにも接続できなければ throw する", async () => {
+    querySyncMock.mockResolvedValue([]);
+    listConnectionStatusMock.mockReturnValue(new Map(RELAYS.map((r) => [r, false])));
+    await expect(fetchProfileEvents(["pk-a"])).rejects.toThrow("no relay reachable");
   });
 });

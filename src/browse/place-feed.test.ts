@@ -1,11 +1,13 @@
 // loadPlacePosts の絞り込みを検証する。取得層（nostr/client）はモックし、
 // place タグの一致・写真の有無での選別だけを見る。
-const { fetchTaggedEventsMock } = vi.hoisted(() => ({
+const { fetchTaggedEventsMock, fetchProfileEventsMock } = vi.hoisted(() => ({
   fetchTaggedEventsMock: vi.fn(),
+  fetchProfileEventsMock: vi.fn(),
 }));
 
 vi.mock("../nostr/client.ts", () => ({
   fetchTaggedEvents: fetchTaggedEventsMock,
+  fetchProfileEvents: fetchProfileEventsMock,
 }));
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,6 +32,8 @@ function event(overrides: Partial<NostrEvent> = {}): NostrEvent {
 describe("loadPlacePosts", () => {
   beforeEach(() => {
     fetchTaggedEventsMock.mockReset();
+    fetchProfileEventsMock.mockReset();
+    fetchProfileEventsMock.mockResolvedValue([]);
   });
 
   it("place タグが一致する写真投稿だけを posts / metas の組で返す", async () => {
@@ -93,11 +97,36 @@ describe("loadPlacePosts", () => {
     fetchTaggedEventsMock.mockRejectedValue(new Error("no relay reachable"));
     await expect(loadPlacePosts("daiei-kanazawa")).rejects.toThrow("no relay reachable");
   });
+
+  it("kind:0 に名前があれば authorLabel を名前で出す", async () => {
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: "hit",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "daiei-kanazawa"],
+          ["face", "north"],
+        ],
+      }),
+    ]);
+    fetchProfileEventsMock.mockResolvedValue([
+      event({
+        id: "profile",
+        kind: 0,
+        tags: [],
+        content: JSON.stringify({ name: "まぼろし太郎" }),
+      }),
+    ]);
+    const { posts } = await loadPlacePosts("daiei-kanazawa");
+    expect(posts[0]?.authorLabel).toBe("まぼろし太郎");
+  });
 });
 
 describe("loadAllPlacePosts", () => {
   beforeEach(() => {
     fetchTaggedEventsMock.mockReset();
+    fetchProfileEventsMock.mockReset();
+    fetchProfileEventsMock.mockResolvedValue([]);
   });
 
   it("1回の取得で全場所ぶんを場所IDごとの Map に振り分ける", async () => {
@@ -160,5 +189,39 @@ describe("loadAllPlacePosts", () => {
   it("取得失敗はそのまま throw する", async () => {
     fetchTaggedEventsMock.mockRejectedValue(new Error("no relay reachable"));
     await expect(loadAllPlacePosts()).rejects.toThrow("no relay reachable");
+  });
+
+  it("表示名の解決は全場所ぶんまとめて1回だけ取得し、各場所の投稿に付ける", async () => {
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: "daiei-1",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "daiei-kanazawa"],
+          ["face", "north"],
+        ],
+      }),
+      event({
+        id: "pool-1",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "saigawa-pool"],
+          ["face", "poolside"],
+        ],
+      }),
+    ]);
+    fetchProfileEventsMock.mockResolvedValue([
+      event({
+        id: "profile",
+        kind: 0,
+        tags: [],
+        content: JSON.stringify({ name: "まぼろし太郎" }),
+      }),
+    ]);
+    const byPlace = await loadAllPlacePosts();
+    expect(fetchProfileEventsMock).toHaveBeenCalledTimes(1);
+    expect(fetchProfileEventsMock).toHaveBeenCalledWith([PUBKEY]);
+    expect(byPlace.get("daiei-kanazawa")?.posts[0]?.authorLabel).toBe("まぼろし太郎");
+    expect(byPlace.get("saigawa-pool")?.posts[0]?.authorLabel).toBe("まぼろし太郎");
   });
 });
