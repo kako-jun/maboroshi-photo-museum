@@ -4,11 +4,18 @@
 // 「File → 画像デコード → Canvas のピクセルへ純粋関数を適用 → JPEG の File」
 // というブラウザ都合の変換だけを担う。形式・品質は hanoba の画像まわりの
 // 流儀に合わせる（JPEG / quality 0.85、toBlob を Promise 化し null は reject）。
+//
+// 解像度は長辺 1440px 上限に縮小してから補正する（hanoba の MAX_OUTPUT_EDGE
+// と同じ上限）。配信時は nostr.build がどうせ縮小するので画質上の損は無く、
+// 全画素処理のコストとメモリを抑えられる。
 
 import { recoverFade } from "../revive/fade-recovery.ts";
 
 /** 補正後の JPEG 品質（hanoba の renderSquareImage と同じ 0.85）。 */
 const JPEG_QUALITY = 0.85;
+
+/** 補正前に縮小する長辺の上限（hanoba の MAX_OUTPUT_EDGE と同じ 1440）。 */
+export const MAX_LONG_EDGE = 1440;
 
 /** 元ファイル名の拡張子を .jpg に替えた名前を返す。 */
 function jpegFileName(name: string): string {
@@ -16,10 +23,14 @@ function jpegFileName(name: string): string {
   return `${base === "" ? "photo" : base}.jpg`;
 }
 
-/** 画像をデコードして描画元にする。createImageBitmap があればそれを優先する。 */
+/**
+ * 画像をデコードして描画元にする。createImageBitmap があればそれを優先し、
+ * EXIF Orientation の適用を imageOrientation: "from-image" で明示する
+ * （ブラウザ既定の解釈に任せない）。
+ */
 async function loadImageSource(file: File): Promise<CanvasImageSource & { width: number; height: number }> {
   if (typeof createImageBitmap === "function") {
-    return createImageBitmap(file);
+    return createImageBitmap(file, { imageOrientation: "from-image" });
   }
   const url = URL.createObjectURL(file);
   try {
@@ -35,11 +46,18 @@ async function loadImageSource(file: File): Promise<CanvasImageSource & { width:
   }
 }
 
-/**
- * 退色復活を適用した JPEG の File を返す。元の寸法のまま変換する
- * （縮小はしない。配信側の縮小は nostr.build に任せる）。
- */
-export async function applyFadeRecoveryToFile(file: File): Promise<File> {
+/** 長辺が上限を超える場合の出力寸法（拡大はしない、縦横比は保つ）。 */
+function outputSize(width: number, height: number): { width: number; height: number } {
+  const longEdge = Math.max(width, height);
+  if (longEdge <= MAX_LONG_EDGE) return { width, height };
+  const scale = MAX_LONG_EDGE / longEdge;
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+async function convert(file: File): Promise<File> {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
   if (ctx === null) {
@@ -47,9 +65,10 @@ export async function applyFadeRecoveryToFile(file: File): Promise<File> {
   }
 
   const source = await loadImageSource(file);
-  canvas.width = source.width;
-  canvas.height = source.height;
-  ctx.drawImage(source, 0, 0);
+  const size = outputSize(source.width, source.height);
+  canvas.width = size.width;
+  canvas.height = size.height;
+  ctx.drawImage(source, 0, 0, size.width, size.height);
 
   const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const recovered = recoverFade(imageData.data);
@@ -74,4 +93,17 @@ export async function applyFadeRecoveryToFile(file: File): Promise<File> {
     type: "image/jpeg",
     lastModified: file.lastModified,
   });
+}
+
+/**
+ * 退色復活を適用した JPEG の File を返す。失敗時は、退色復活を切れば
+ * そのまま投稿できる旨（回避策）を添えたエラーにする。
+ */
+export async function applyFadeRecoveryToFile(file: File): Promise<File> {
+  try {
+    return await convert(file);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "不明なエラー";
+    throw new Error(`退色復活の処理に失敗しました: ${detail}。退色復活を切ると投稿できます。`);
+  }
 }
