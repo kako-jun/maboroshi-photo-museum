@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+/* まぼろし写真館の地の色と書体（先行プレースホルダ site/ の承認済みデザインを継承）。
+   灰色は背景・UI の地にだけ使い、写真そのものは無彩色化しない（DESIGN.md）。 */
+:root {
+  --paper: #f7f2e7;
+  --card: #fffdf7;
+  --ink: #342a1e;
+  --ink-soft: #7a6e5c;
+  --line: #cec0a4;
+  --teal: #2b3a3a;
+  --vermillion: #a83e26;
+  --gauge: #7a8c5a;
+  --gauge-bg: #e8e0cc;
+  --serif: "Hiragino Mincho ProN", "Hiragino Mincho Pro", "Yu Mincho", "YuMincho", "Noto Serif CJK JP", serif;
+  --sans: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic", "YuGothic", "Noto Sans CJK JP", sans-serif;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  max-width: 560px;
+  margin: 0 auto;
+  padding-bottom: 76px;
+}
