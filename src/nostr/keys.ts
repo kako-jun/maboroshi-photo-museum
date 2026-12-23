@@ -83,8 +83,12 @@ export function hasNip07(): boolean {
   return typeof window !== "undefined" && !!window.nostr;
 }
 
-/** NIP-07 を使う設定（フラグ）だけを見る。拡張の有無は含めない。 */
-function isNip07Selected(): boolean {
+/**
+ * NIP-07 を使う設定（フラグ）だけを見る。拡張の有無は含めない。
+ * UI 側の状態判定（「拡張を選んだが今は使えていない」の案内や、取り込み時の
+ * 確認出し分け）でも使うため公開する。
+ */
+export function isNip07Selected(): boolean {
   return getLS()?.getItem(USE_NIP07_KEY) === "1";
 }
 

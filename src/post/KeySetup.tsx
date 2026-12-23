@@ -12,7 +12,9 @@ import {
   exportNsec,
   generateAndStoreSecretKey,
   hasNip07,
+  hasStoredKey,
   importNsec,
+  isNip07Selected,
   setUseNip07,
 } from "../nostr/keys.ts";
 
@@ -39,7 +41,12 @@ export function useNip07Available(): boolean {
   return available;
 }
 
-/** nsec 取り込みの入力（ラベル＋テキストエリア＋取り込みボタン）。取り込み成功で onImported を呼ぶ。 */
+/**
+ * nsec 取り込みの入力（ラベル＋テキストエリア＋取り込みボタン）。取り込み成功で onImported を呼ぶ。
+ * 既存の鍵（ローカル鍵／NIP-07 の選択）がある状態で取り込むと、投稿に使う鍵が
+ * 別鍵に切り替わるので、作り直しと同じく二段階で確認してから実行する。
+ * 既存の鍵が無い状態では従来どおり即時でよい。
+ */
 export function NsecImportForm({
   id,
   onImported,
@@ -49,16 +56,30 @@ export function NsecImportForm({
 }) {
   const [nsec, setNsec] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // 確認中かどうかと、確認を出した時点の鍵の状態（警告文の出し分けに使う）。
+  const [confirming, setConfirming] = useState<{ replacingNip07: boolean } | null>(null);
 
-  function handleImport() {
+  function doImport() {
     try {
       importNsec(nsec);
       setNsec("");
       setError(null);
+      setConfirming(null);
       onImported();
     } catch {
+      setConfirming(null);
       setError("nsec を読み取れませんでした。文字列を確認してください。");
     }
+  }
+
+  function handleImport() {
+    // 既存の鍵がある場合は、まず警告を出して確認を挟む。
+    const replacingNip07 = isNip07Selected();
+    if (hasStoredKey() || replacingNip07) {
+      setConfirming({ replacingNip07 });
+      return;
+    }
+    doImport();
   }
 
   return (
@@ -70,20 +91,45 @@ export function NsecImportForm({
         id={id}
         className="post-textarea"
         value={nsec}
-        onChange={(e) => setNsec(e.target.value)}
+        onChange={(e) => {
+          setNsec(e.target.value);
+          // 入力を変えたら確認はやり直す（別鍵への警告として出し直す）。
+          setConfirming(null);
+        }}
         placeholder="nsec1…"
         rows={2}
         autoComplete="off"
       />
       {error !== null && <p className="post-error">{error}</p>}
-      <button
-        type="button"
-        className="post-secondary"
-        onClick={handleImport}
-        disabled={nsec.trim() === ""}
-      >
-        nsec を取り込む
-      </button>
+      {confirming !== null ? (
+        <>
+          <p className="post-note">
+            取り込むと、投稿に使う鍵が取り込んだ鍵に切り替わります。これまでの投稿は前の鍵のまま残ります。
+            {confirming.replacingNip07
+              ? "拡張側の鍵は拡張の中に残るので、あとから「ブラウザ拡張（NIP-07）の鍵を使う」を選び直せば、前の鍵でも投稿できます。"
+              : "今の鍵の控え（nsec）を取っていないと、前の鍵では二度と投稿できなくなります。"}
+          </p>
+          <button type="button" className="post-secondary" onClick={doImport}>
+            本当に取り込む
+          </button>
+          <button
+            type="button"
+            className="post-secondary"
+            onClick={() => setConfirming(null)}
+          >
+            やめる
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="post-secondary"
+          onClick={handleImport}
+          disabled={nsec.trim() === ""}
+        >
+          nsec を取り込む
+        </button>
+      )}
     </>
   );
 }

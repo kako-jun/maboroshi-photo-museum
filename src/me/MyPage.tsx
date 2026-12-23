@@ -21,6 +21,7 @@ import {
   getPublicKeyHex,
   hasStoredKey,
   isNip07Enabled,
+  isNip07Selected,
   setUseNip07,
 } from "../nostr/keys.ts";
 import {
@@ -54,9 +55,12 @@ export default function MyPage() {
         .catch(() => {
           if (!cancelled) setKeyInfo({ kind: "nip07-unavailable" });
         });
+    } else if (isNip07Selected()) {
+      // フラグあり・拡張なし。署名は throw する状態なので、ローカル鍵の
+      // 有無によらず「NIP-07 を選んだが今は使えていない」の案内を出す
+      // （ローカル鍵が無い場合も、単なる未用意として扱わない）。
+      setKeyInfo({ kind: "nip07-unavailable" });
     } else if (hasStoredKey()) {
-      // フラグあり・拡張なしでは getPublicKeyHex が throw する。その場合は
-      // ローカル鍵があるのに署名できない状態なので、案内を出す側に倒す。
       getPublicKeyHex()
         .then((hex) => {
           if (!cancelled) setKeyInfo({ kind: "local", pubkey: hex });
@@ -187,7 +191,7 @@ function KeySection({
         )
       )}
       <NsecImportForm id="me-nsec" onImported={onChanged} />
-      <RecreateKey onDone={onChanged} />
+      <RecreateKey isNip07={isNip07} onDone={onChanged} />
       {!isNip07 && <NsecBackup />}
     </div>
   );
@@ -228,8 +232,12 @@ function NpubDisplay({ pubkey }: { pubkey: string }) {
   );
 }
 
-/** 鍵の新規作成（作り直し）。投稿に使う鍵が切り替わるので、二段階で確認する。 */
-function RecreateKey({ onDone }: { onDone: () => void }) {
+/**
+ * 鍵の新規作成（作り直し）。投稿に使う鍵が切り替わるので、二段階で確認する。
+ * 警告文は状態で出し分ける: ローカル鍵は控えを失うと前の鍵に戻れないが、
+ * NIP-07 利用中は拡張側の鍵が残り、選び直せば戻れる（実態と違う警告を出さない）。
+ */
+function RecreateKey({ isNip07, onDone }: { isNip07: boolean; onDone: () => void }) {
   const [confirming, setConfirming] = useState(false);
 
   if (!confirming) {
@@ -247,8 +255,9 @@ function RecreateKey({ onDone }: { onDone: () => void }) {
   return (
     <>
       <p className="post-note">
-        作り直すと、投稿に使う鍵が新しいものに切り替わります。これまでの投稿は前の鍵のまま残ります。
-        今の鍵の控え（nsec）を取っていないと、前の鍵では二度と投稿できなくなります。
+        {isNip07
+          ? "作り直すと、投稿に使う鍵が、このブラウザで新しく作る鍵に切り替わります。拡張側の鍵は拡張の中に残るので、あとから「ブラウザ拡張（NIP-07）の鍵を使う」を選び直せば、前の鍵でも投稿できます。"
+          : "作り直すと、投稿に使う鍵が新しいものに切り替わります。これまでの投稿は前の鍵のまま残ります。今の鍵の控え（nsec）を取っていないと、前の鍵では二度と投稿できなくなります。"}
       </p>
       <button
         type="button"
