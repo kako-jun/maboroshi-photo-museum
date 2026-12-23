@@ -1,19 +1,12 @@
 ---
 import "../styles/global.css";
 import PhotoFeed from "../browse/PhotoFeed.tsx";
-import { SAMPLE_PLACES } from "../data/sample-places.ts";
-import { computeGauge } from "../state/gauge.ts";
+import PlaceCards from "../browse/PlaceCards.tsx";
+import { PLACES } from "../data/places.ts";
 
-// 場所の一覧はサンプルデータから描く（定義の正本は data/places.ts、数値はサンプル）。
-// カードからは場所ページ（実投稿からゲージを算出する）へリンクする。
-// ゲージの数値はすべて state/gauge.ts の充足判定から導く。
-// 「集まっている写真」は実フィード（PhotoFeed 島がブラウザ側で Nostr から取得する）。
-const cards = SAMPLE_PLACES.map((place) => ({
-  place,
-  gauge: computeGauge(place.definition, place.photos),
-}));
-const gathering = cards.filter((c) => !c.gauge.isUnlocked);
-const revived = cards.filter((c) => c.gauge.isUnlocked);
+// 場所の一覧も「集まっている写真」と同じ実データ: PlaceCards 島がブラウザ側で
+// Nostr から全場所ぶんの投稿を取得し、ゲージの数値を state/gauge.ts の
+// 充足判定から導いて描く。定義の正本は data/places.ts で、ここでは渡すだけ。
 ---
 
 <!doctype html>
@@ -67,55 +60,13 @@ const revived = cards.filter((c) => c.gauge.isUnlocked);
       </a>
     </div>
 
-    <h2>最近集まっている場所</h2>
-
-    {
-      gathering.map(({ place, gauge }) => (
-        <a class="card" href={`/place/${place.definition.id}/`}>
-          <div class={`thumb ${place.thumbClass}`} />
-          <div class="info">
-            <div class="name">{place.definition.name}</div>
-            <div class="sub">
-              {place.definition.eraNote} ／ 写真 {place.photos.length}枚
-            </div>
-            <div class="bar">
-              <i style={`width:${gauge.percent}%`} />
-            </div>
-            <div class="meta">
-              <span>復元ゲージ {gauge.percent}%</span>
-              <span>あと{gauge.remainingCount}面</span>
-            </div>
-          </div>
-        </a>
-      ))
-    }
-
-    <h2>蘇った場所</h2>
-
-    {
-      revived.map(({ place, gauge }) => (
-        <a class="card" href={`/place/${place.definition.id}/`}>
-          <div class={`thumb ${place.thumbClass}`} />
-          <div class="info">
-            <div class="name">{place.definition.name}</div>
-            <div class="sub">幻想モード解放済み ／ 写真 {place.photos.length}枚</div>
-            <div class="bar">
-              <i style={`width:${gauge.percent}%`} />
-            </div>
-            <div class="meta">
-              <span>復元ゲージ {gauge.percent}%</span>
-              <span>往時を見られる</span>
-            </div>
-          </div>
-        </a>
-      ))
-    }
+    <PlaceCards client:load places={PLACES} />
 
     <h2>集まっている写真</h2>
 
     <PhotoFeed client:load />
 
-    <p class="note">まぼろし写真館はサービス準備中です。一覧の場所は表示サンプルです。</p>
+    <p class="note">まぼろし写真館はサービス準備中です。</p>
 
     <nav>
       <a class="active" href="/" aria-current="page">
@@ -254,78 +205,13 @@ const revived = cards.filter((c) => c.gauge.isUnlocked);
     background: var(--vermillion);
     margin-left: 14px;
   }
-  /* 場所の一覧 */
+  /* セクション見出し（「集まっている写真」用。場所一覧の見出しは島側の
+     .place-list-title が global.css にある） */
   h2 {
     font-family: var(--serif);
     font-size: 19px;
     color: #4a3624;
     margin: 22px 16px 10px;
-  }
-  .card {
-    display: flex;
-    background: var(--card);
-    border: 1.5px solid var(--line);
-    border-radius: 12px;
-    margin: 0 16px 12px;
-    padding: 12px 14px;
-    align-items: center;
-  }
-  /* 場所カードはカード全体が場所ページへのリンク */
-  a.card {
-    color: inherit;
-    text-decoration: none;
-  }
-  .thumb {
-    flex: none;
-    width: 104px;
-    height: 80px;
-    border-radius: 6px;
-    margin-right: 14px;
-  }
-  .t1 {
-    background: #a8bea0;
-  }
-  .t2 {
-    background: #96aa8c;
-  }
-  .t3 {
-    background: #8ca094;
-  }
-  .t4 {
-    background: #829a82;
-  }
-  .info {
-    flex: 1;
-    min-width: 0;
-  }
-  .name {
-    font-family: var(--serif);
-    font-weight: 700;
-    font-size: 18px;
-  }
-  .sub {
-    font-size: 13.5px;
-    color: var(--ink-soft);
-    margin: 3px 0 8px;
-  }
-  .bar {
-    height: 10px;
-    border-radius: 5px;
-    background: var(--gauge-bg);
-    overflow: hidden;
-  }
-  .bar i {
-    display: block;
-    height: 100%;
-    background: var(--gauge);
-    border-radius: 5px;
-  }
-  .meta {
-    display: flex;
-    justify-content: space-between;
-    font-size: 13px;
-    color: var(--ink-soft);
-    margin-top: 6px;
   }
   .note {
     margin: 18px 16px 0;

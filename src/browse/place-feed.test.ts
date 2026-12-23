@@ -10,7 +10,7 @@ vi.mock("../nostr/client.ts", () => ({
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NostrEvent } from "../nostr/types.ts";
-import { loadPlacePosts } from "./place-feed.ts";
+import { loadAllPlacePosts, loadPlacePosts } from "./place-feed.ts";
 
 const PUBKEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -92,5 +92,73 @@ describe("loadPlacePosts", () => {
   it("取得失敗はそのまま throw する", async () => {
     fetchTaggedEventsMock.mockRejectedValue(new Error("no relay reachable"));
     await expect(loadPlacePosts("daiei-kanazawa")).rejects.toThrow("no relay reachable");
+  });
+});
+
+describe("loadAllPlacePosts", () => {
+  beforeEach(() => {
+    fetchTaggedEventsMock.mockReset();
+  });
+
+  it("1回の取得で全場所ぶんを場所IDごとの Map に振り分ける", async () => {
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: "daiei-1",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "daiei-kanazawa"],
+          ["face", "north"],
+        ],
+      }),
+      event({
+        id: "daiei-2",
+        content: "入口の写真 https://example.com/b.jpg",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "daiei-kanazawa"],
+          ["face", "entrance"],
+        ],
+      }),
+      event({
+        id: "pool-1",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "saigawa-pool"],
+          ["face", "poolside"],
+        ],
+      }),
+      event({ id: "no-place", tags: [["t", "maboroshi-photo-museum"]] }),
+    ]);
+    const byPlace = await loadAllPlacePosts();
+    expect(fetchTaggedEventsMock).toHaveBeenCalledTimes(1);
+    expect(byPlace.get("daiei-kanazawa")?.posts.map((p) => p.id)).toEqual(["daiei-1", "daiei-2"]);
+    expect(byPlace.get("daiei-kanazawa")?.metas).toEqual([
+      { id: "daiei-1", placeId: "daiei-kanazawa", facetId: "north" },
+      { id: "daiei-2", placeId: "daiei-kanazawa", facetId: "entrance" },
+    ]);
+    expect(byPlace.get("saigawa-pool")?.posts.map((p) => p.id)).toEqual(["pool-1"]);
+    // 投稿の無い場所は Map に現れない
+    expect(byPlace.has("kosaka-station")).toBe(false);
+  });
+
+  it("写真の無い投稿はどの場所にも入れない", async () => {
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: "text-only",
+        content: "写真のない投稿",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "daiei-kanazawa"],
+          ["face", "north"],
+        ],
+      }),
+    ]);
+    const byPlace = await loadAllPlacePosts();
+    expect(byPlace.size).toBe(0);
+  });
+
+  it("取得失敗はそのまま throw する", async () => {
+    fetchTaggedEventsMock.mockRejectedValue(new Error("no relay reachable"));
+    await expect(loadAllPlacePosts()).rejects.toThrow("no relay reachable");
   });
 });
