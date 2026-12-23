@@ -17,6 +17,8 @@
 // 枠ごとに外せる。検出が使えない環境では、写真をタップして手動の枠を
 // 足せる。投稿時は有効な枠を前処理フック（preprocess.ts）へ渡し、
 // 「退色復活 → 顔マスク」の順で焼き込んだ画像をアップロードする。
+// 検出が終わっていない写真がある間は投稿できない（検出結果を見る前に
+// マスク無しで公開してしまう事故を防ぐため。ボタン無効化と送信ガードの両方）。
 
 import { useEffect, useRef, useState } from "react";
 import { shortPubkey } from "../browse/parse.ts";
@@ -106,14 +108,20 @@ function boxLabel(photo: SelectedPhoto, box: MaskBox): string {
   return box.source === "detected" ? `自動検出の顔 ${ordinal}` : `手動のマスク ${ordinal}`;
 }
 
-/** 顔マスクの状態表示（有効/無効と、検出数・手動追加数）。 */
+/**
+ * 顔マスクの状態表示（有効/無効と、検出・手動それぞれの件数と有効な件数）。
+ * 内訳は「全件数（有効な件数）」の形で出し、枠を全部外した状態でも
+ * 検出件数だけを見て「マスクが効いている」と誤読されないようにする。
+ */
 function maskStatusText(photo: SelectedPhoto): string {
-  const detected = photo.maskBoxes.filter((b) => b.source === "detected").length;
-  const manual = photo.maskBoxes.filter((b) => b.source === "manual").length;
-  const enabled = photo.maskBoxes.filter((b) => b.enabled).length;
+  const detected = photo.maskBoxes.filter((b) => b.source === "detected");
+  const manual = photo.maskBoxes.filter((b) => b.source === "manual");
+  const detectedEnabled = detected.filter((b) => b.enabled).length;
+  const manualEnabled = manual.filter((b) => b.enabled).length;
+  const enabled = detectedEnabled + manualEnabled;
   const head = photo.mask ? `顔マスク: 有効（${enabled}件をマスク）` : "顔マスク: 無効";
   if (photo.detectState === "running") return `${head}／顔を検出しています…`;
-  return `${head}／自動検出 ${detected}件・手動 ${manual}件`;
+  return `${head}／自動検出 ${detected.length}件（有効 ${detectedEnabled}件）・手動 ${manual.length}件（有効 ${manualEnabled}件）`;
 }
 
 /** プレビュー上の枠の位置（処理後寸法に対する割合）。 */
@@ -164,6 +172,10 @@ export default function PostComposer() {
 
   const place = findPlace(placeId);
   const working = phase.status === "working";
+  // 顔検出（probe）が終わっていない写真が1件でもある間は投稿させない。
+  // 検出結果を見る前に送信すると、顔マスク既定 ON の前提が崩れて
+  // マスク無しで公開されてしまうため。
+  const detecting = photos.some((p) => p.detectState === "running");
 
   // 投稿に使う公開鍵の控え表示（短縮形）。鍵の用意ができたら読み直す。
   useEffect(() => {
@@ -408,6 +420,9 @@ export default function PostComposer() {
 
   async function handleSubmit() {
     if (place === undefined || photos.length === 0 || working || submittingRef.current) return;
+    // 顔検出が終わっていない写真がある間は送信しない（ボタンの無効化と
+    // 同じ条件のガード。検出結果を見ずにマスク無しで公開させない）。
+    if (photos.some((p) => p.detectState === "running")) return;
     submittingRef.current = true;
     try {
       const images: PostImage[] = [];
@@ -703,12 +718,13 @@ export default function PostComposer() {
 
       {phase.status === "working" && <p className="post-note">{phase.label}</p>}
       {phase.status === "error" && <p className="post-error">{phase.message}</p>}
+      {detecting && <p className="post-note">顔の検出が終わるまで投稿できません。</p>}
 
       <button
         type="button"
         className="post-submit"
         onClick={handleSubmit}
-        disabled={working || photos.length === 0 || place === undefined}
+        disabled={working || detecting || photos.length === 0 || place === undefined}
       >
         投稿する
       </button>
