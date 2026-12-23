@@ -9,7 +9,7 @@ vi.mock("./search-feed.ts", () => ({
   loadSearchPosts: loadSearchPostsMock,
 }));
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SearchPage from "./SearchPage.tsx";
 import type { PhotoPost } from "./parse.ts";
@@ -23,6 +23,31 @@ const POST: PhotoPost = {
   caption: "ダイエーの屋上から",
   imageUrls: ["https://example.com/daiei.jpg"],
 };
+
+const POST_FIRST: PhotoPost = {
+  ...POST,
+  id: "id-first",
+  caption: "1回目の結果",
+  imageUrls: ["https://example.com/first.jpg"],
+};
+
+const POST_SECOND: PhotoPost = {
+  ...POST,
+  id: "id-second",
+  caption: "2回目の結果",
+  imageUrls: ["https://example.com/second.jpg"],
+};
+
+// 応答のタイミングをテスト側で制御するための遅延 Promise。
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 function searchFor(container: HTMLElement, value: string) {
   fireEvent.change(screen.getByLabelText("検索する言葉"), { target: { value } });
@@ -74,6 +99,42 @@ describe("SearchPage", () => {
     searchFor(container, "遊園地");
     expect(await screen.findByText("「遊園地」に合う場所は見つかりませんでした。")).toBeInTheDocument();
     expect(await screen.findByText("「遊園地」を含む投稿は見つかりませんでした。")).toBeInTheDocument();
+  });
+
+  it("検索が重なると、遅れて返った古い結果は新しい結果を上書きしない", async () => {
+    const first = deferred<PhotoPost[]>();
+    loadSearchPostsMock
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue([POST_SECOND]);
+    const { container } = render(<SearchPage />);
+    // 1回目の検索は応答が遅れる。完了前に2回目を開始し、先に完了させる。
+    searchFor(container, "ダイエー");
+    searchFor(container, "プール");
+    expect(await screen.findByText("2回目の結果")).toBeInTheDocument();
+    // 1回目の応答が後から返っても、画面は2回目の結果のまま。
+    await act(async () => {
+      first.resolve([POST_FIRST]);
+    });
+    expect(screen.getByText("2回目の結果")).toBeInTheDocument();
+    expect(screen.queryByText("1回目の結果")).not.toBeInTheDocument();
+    expect(loadSearchPostsMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("検索の実行中に空白で未検索へ戻すと、実行中だった結果は割り込まない", async () => {
+    const pending = deferred<PhotoPost[]>();
+    loadSearchPostsMock.mockReturnValue(pending.promise);
+    const { container } = render(<SearchPage />);
+    searchFor(container, "ダイエー");
+    expect(await screen.findByText("探しています…")).toBeInTheDocument();
+    // 空白の検索で未検索（idle）に戻す。
+    searchFor(container, "  　 ");
+    expect(screen.getByText(/場所の名前や、投稿に書かれた言葉で探せます/)).toBeInTheDocument();
+    // 実行中だった検索の応答が返っても、未検索のまま割り込まない。
+    await act(async () => {
+      pending.resolve([POST]);
+    });
+    expect(screen.getByText(/場所の名前や、投稿に書かれた言葉で探せます/)).toBeInTheDocument();
+    expect(screen.queryByText("ダイエーの屋上から")).not.toBeInTheDocument();
   });
 
   it("取得失敗なら失敗表示を出し、再試行で成功すれば結果を出す", async () => {
