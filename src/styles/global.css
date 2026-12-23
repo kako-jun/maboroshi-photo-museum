@@ -142,3 +142,168 @@ body {
   color: #4a3624;
   margin: 22px 16px 10px;
 }
+
+/* 投稿ページ（鍵の用意＋投稿フォーム）。React 島（PostComposer）が描くため、
+   フィード・場所ページと同じく地の意匠はここに置く。カード・ボタンの色と明朝は既存に合わせる。 */
+.post-card {
+  margin: 0 16px 12px;
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+}
+.post-label {
+  display: block;
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 15px;
+  margin: 16px 0 6px;
+}
+.post-card > .post-label:first-of-type {
+  margin-top: 0;
+}
+.post-select,
+.post-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--sans);
+  font-size: 15px;
+  color: var(--ink);
+  background: #fff;
+  border: 1.5px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.post-textarea {
+  line-height: 1.7;
+  resize: vertical;
+}
+.post-file-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--ink);
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 20px;
+  cursor: pointer;
+}
+.post-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+.post-previews {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 12px;
+}
+.post-preview {
+  position: relative;
+  margin: 0;
+  border: 1.5px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.post-preview img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  display: block;
+}
+.post-preview-remove {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line);
+  background: rgba(255, 253, 247, 0.92);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.post-submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 52px;
+  margin-top: 20px;
+  border: none;
+  border-radius: 10px;
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 16.5px;
+  color: #faf6eb;
+  background: var(--vermillion);
+  cursor: pointer;
+}
+.post-submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.post-secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 46px;
+  margin-top: 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--ink);
+  background: var(--card);
+  cursor: pointer;
+}
+.post-secondary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.post-note {
+  font-size: 13.5px;
+  line-height: 1.8;
+  color: var(--ink-soft);
+  margin: 10px 0 0;
+}
+.post-error {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--vermillion);
+  margin: 12px 0 0;
+}
+.post-done-title {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 18px;
+  margin: 0;
+}
+.post-place-link {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--vermillion);
+}
+.post-backup {
+  margin-top: 22px;
+  border-top: 1.5px solid var(--line);
+  padding-top: 14px;
+}
+.post-backup summary {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+}
