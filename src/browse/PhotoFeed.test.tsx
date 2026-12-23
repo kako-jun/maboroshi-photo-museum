@@ -8,7 +8,7 @@ vi.mock("./feed.ts", () => ({
   loadFeedPosts: loadFeedPostsMock,
 }));
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PhotoFeed from "./PhotoFeed.tsx";
 import type { PhotoPost } from "./parse.ts";
@@ -45,6 +45,18 @@ describe("PhotoFeed", () => {
     render(<PhotoFeed />);
     expect(await screen.findByText(/写真を読み込めませんでした/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "もう一度読み込む" })).toBeInTheDocument();
+  });
+
+  it("再読み込みボタンで取得を再実行し、成功すれば写真を出す", async () => {
+    loadFeedPostsMock
+      .mockRejectedValueOnce(new Error("no relay reachable"))
+      .mockResolvedValue([POST]);
+    render(<PhotoFeed />);
+    const button = await screen.findByRole("button", { name: "もう一度読み込む" });
+    fireEvent.click(button);
+    const img = await screen.findByRole("img");
+    expect(img).toHaveAttribute("src", "https://example.com/shop.jpg");
+    expect(loadFeedPostsMock).toHaveBeenCalledTimes(2);
   });
 
   it("投稿があれば写真・キャプション・投稿者・日時を出す", async () => {

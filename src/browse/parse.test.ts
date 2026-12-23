@@ -42,6 +42,30 @@ describe("extractImetaImageUrls", () => {
   it("imeta が無ければ空配列", () => {
     expect(extractImetaImageUrls(event({ tags: [["t", "x"]] }))).toEqual([]);
   });
+
+  it("中身の無い imeta タグは例外にならず無視される", () => {
+    expect(extractImetaImageUrls(event({ tags: [["imeta"]] }))).toEqual([]);
+  });
+
+  it("url の値が空の imeta は無視される", () => {
+    expect(extractImetaImageUrls(event({ tags: [["imeta", "url "]] }))).toEqual([]);
+  });
+
+  it("url キーを欠く imeta は無視される", () => {
+    expect(extractImetaImageUrls(event({ tags: [["imeta", "m image/jpeg"]] }))).toEqual([]);
+  });
+
+  it("壊れた imeta が混ざっても正常な imeta は取り出せる", () => {
+    const e = event({
+      tags: [
+        ["imeta"],
+        ["imeta", "url "],
+        ["imeta", "m image/jpeg"],
+        ["imeta", "url https://nostr.build/i/ok.jpg", "m image/jpeg"],
+      ],
+    });
+    expect(extractImetaImageUrls(e)).toEqual(["https://nostr.build/i/ok.jpg"]);
+  });
 });
 
 describe("extractContentImageUrls", () => {
@@ -72,6 +96,14 @@ describe("extractImageUrls", () => {
 
   it("imeta が無ければ本文 URL にフォールバックする", () => {
     const e = event({ content: "写真 https://example.com/a.png" });
+    expect(extractImageUrls(e)).toEqual(["https://example.com/a.png"]);
+  });
+
+  it("imeta が壊れているだけなら本文 URL にフォールバックする", () => {
+    const e = event({
+      tags: [["imeta"], ["imeta", "url "], ["imeta", "m image/jpeg"]],
+      content: "写真 https://example.com/a.png",
+    });
     expect(extractImageUrls(e)).toEqual(["https://example.com/a.png"]);
   });
 
@@ -120,6 +152,14 @@ describe("parsePhotoPost", () => {
 
   it("写真の無い投稿は null を返す", () => {
     expect(parsePhotoPost(event({ content: "写真のない投稿" }))).toBeNull();
+  });
+
+  it("壊れた imeta だけで本文にも画像が無ければ null を返す", () => {
+    const e = event({
+      tags: [["imeta"], ["imeta", "url "], ["imeta", "m image/jpeg"]],
+      content: "写真のない投稿",
+    });
+    expect(parsePhotoPost(e)).toBeNull();
   });
 
   it("本文が画像 URL だけなら caption は空文字", () => {
