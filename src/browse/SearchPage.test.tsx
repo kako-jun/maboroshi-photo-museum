@@ -1,0 +1,154 @@
+// SearchPage の状態（未検索／検索中／結果あり・0件／失敗）を検証する。
+// 投稿の読み込み層（browse/search-feed）はモックし、島の表示分岐だけを見る。
+// 場所の絞り込みは純粋関数（browse/search）＋定義の正本（PLACES）で実際に動かす。
+const { loadSearchPostsMock } = vi.hoisted(() => ({
+  loadSearchPostsMock: vi.fn(),
+}));
+
+vi.mock("./search-feed.ts", () => ({
+  loadSearchPosts: loadSearchPostsMock,
+}));
+
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import SearchPage from "./SearchPage.tsx";
+import type { PhotoPost } from "./parse.ts";
+
+const POST: PhotoPost = {
+  id: "id-1",
+  pubkey: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  authorLabel: "01234567…cdef",
+  createdAt: 1766625000,
+  dateLabel: "2026年12月24日 10:30",
+  caption: "ダイエーの屋上から",
+  imageUrls: ["https://example.com/daiei.jpg"],
+};
+
+const POST_FIRST: PhotoPost = {
+  ...POST,
+  id: "id-first",
+  caption: "1回目の結果",
+  imageUrls: ["https://example.com/first.jpg"],
+};
+
+const POST_SECOND: PhotoPost = {
+  ...POST,
+  id: "id-second",
+  caption: "2回目の結果",
+  imageUrls: ["https://example.com/second.jpg"],
+};
+
+// 応答のタイミングをテスト側で制御するための遅延 Promise。
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function searchFor(container: HTMLElement, value: string) {
+  fireEvent.change(screen.getByLabelText("検索する言葉"), { target: { value } });
+  const form = container.querySelector("form");
+  if (form === null) throw new Error("form not found");
+  fireEvent.submit(form);
+}
+
+describe("SearchPage", () => {
+  beforeEach(() => {
+    loadSearchPostsMock.mockReset();
+  });
+
+  it("未検索では案内を出す", () => {
+    render(<SearchPage />);
+    expect(screen.getByText(/場所の名前や、投稿に書かれた言葉で探せます/)).toBeInTheDocument();
+  });
+
+  it("空白だけの検索は未検索のままにする", () => {
+    const { container } = render(<SearchPage />);
+    searchFor(container, "  　 ");
+    expect(screen.getByText(/場所の名前や、投稿に書かれた言葉で探せます/)).toBeInTheDocument();
+    expect(loadSearchPostsMock).not.toHaveBeenCalled();
+  });
+
+  it("検索すると、合う場所をリンク付きカードで出し、投稿も出す", async () => {
+    loadSearchPostsMock.mockResolvedValue([POST]);
+    const { container } = render(<SearchPage />);
+    searchFor(container, "ダイエー");
+    const link = await screen.findByRole("link", { name: /金沢・ダイエー跡/ });
+    expect(link).toHaveAttribute("href", "/place/daiei-kanazawa/");
+    const img = await screen.findByRole("img");
+    expect(img).toHaveAttribute("src", "https://example.com/daiei.jpg");
+    expect(loadSearchPostsMock).toHaveBeenCalledWith("ダイエー");
+  });
+
+  it("投稿の取得が終わるまでは検索中を出す", async () => {
+    loadSearchPostsMock.mockReturnValue(new Promise(() => {}));
+    const { container } = render(<SearchPage />);
+    searchFor(container, "ダイエー");
+    expect(await screen.findByText("探しています…")).toBeInTheDocument();
+    // 場所の結果は取得を待たずに出る。
+    expect(screen.getByRole("link", { name: /金沢・ダイエー跡/ })).toBeInTheDocument();
+  });
+
+  it("場所も投稿も 0 件なら、それぞれ 0 件と出す", async () => {
+    loadSearchPostsMock.mockResolvedValue([]);
+    const { container } = render(<SearchPage />);
+    searchFor(container, "遊園地");
+    expect(await screen.findByText("「遊園地」に合う場所は見つかりませんでした。")).toBeInTheDocument();
+    expect(await screen.findByText("「遊園地」を含む投稿は見つかりませんでした。")).toBeInTheDocument();
+  });
+
+  it("検索が重なると、遅れて返った古い結果は新しい結果を上書きしない", async () => {
+    const first = deferred<PhotoPost[]>();
+    loadSearchPostsMock
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue([POST_SECOND]);
+    const { container } = render(<SearchPage />);
+    // 1回目の検索は応答が遅れる。完了前に2回目を開始し、先に完了させる。
+    searchFor(container, "ダイエー");
+    searchFor(container, "プール");
+    expect(await screen.findByText("2回目の結果")).toBeInTheDocument();
+    // 1回目の応答が後から返っても、画面は2回目の結果のまま。
+    await act(async () => {
+      first.resolve([POST_FIRST]);
+    });
+    expect(screen.getByText("2回目の結果")).toBeInTheDocument();
+    expect(screen.queryByText("1回目の結果")).not.toBeInTheDocument();
+    expect(loadSearchPostsMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("検索の実行中に空白で未検索へ戻すと、実行中だった結果は割り込まない", async () => {
+    const pending = deferred<PhotoPost[]>();
+    loadSearchPostsMock.mockReturnValue(pending.promise);
+    const { container } = render(<SearchPage />);
+    searchFor(container, "ダイエー");
+    expect(await screen.findByText("探しています…")).toBeInTheDocument();
+    // 空白の検索で未検索（idle）に戻す。
+    searchFor(container, "  　 ");
+    expect(screen.getByText(/場所の名前や、投稿に書かれた言葉で探せます/)).toBeInTheDocument();
+    // 実行中だった検索の応答が返っても、未検索のまま割り込まない。
+    await act(async () => {
+      pending.resolve([POST]);
+    });
+    expect(screen.getByText(/場所の名前や、投稿に書かれた言葉で探せます/)).toBeInTheDocument();
+    expect(screen.queryByText("ダイエーの屋上から")).not.toBeInTheDocument();
+  });
+
+  it("取得失敗なら失敗表示を出し、再試行で成功すれば結果を出す", async () => {
+    loadSearchPostsMock
+      .mockRejectedValueOnce(new Error("no relay reachable"))
+      .mockResolvedValue([POST]);
+    const { container } = render(<SearchPage />);
+    searchFor(container, "ダイエー");
+    const button = await screen.findByRole("button", { name: "もう一度探す" });
+    // 失敗しても場所の結果は残る。
+    expect(screen.getByRole("link", { name: /金沢・ダイエー跡/ })).toBeInTheDocument();
+    fireEvent.click(button);
+    const img = await screen.findByRole("img");
+    expect(img).toHaveAttribute("src", "https://example.com/daiei.jpg");
+    expect(loadSearchPostsMock).toHaveBeenCalledTimes(2);
+  });
+});

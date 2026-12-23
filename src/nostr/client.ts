@@ -3,7 +3,7 @@
 
 import type { Filter } from "nostr-tools";
 import { SimplePool } from "nostr-tools/pool";
-import { RELAYS, TAG_MABOROSHI } from "./constants.ts";
+import { RELAYS, SEARCH_RELAYS, TAG_MABOROSHI } from "./constants.ts";
 import type { NostrEvent } from "./types.ts";
 
 // リレー取得の最大待ち時間（ms）。EOSE を返さない・接続が滞るリレーがあっても
@@ -22,17 +22,19 @@ function getPool(): SimplePool {
 }
 
 /**
- * フィルタを指定して全リレーへ問い合わせる共通処理。
+ * フィルタを指定してリレー群へ問い合わせる共通処理。
  *
  * - 複数リレーから同じイベントが重複して届くので id で一意化し、新しい順に並べて返す。
- * - どのリレーにも接続できなかった場合は throw する（呼び出し側が「取得失敗」を表示できる）。
- *   接続できたうえで 0 件なのは正常（まだ投稿が無い）として空配列を返す。
+ * - 問い合わせ先のリレーにひとつも接続できなかった場合は throw する
+ *   （呼び出し側が「取得失敗」を表示できる）。接続できたうえで 0 件なのは
+ *   正常（まだ投稿が無い）として空配列を返す。
  */
-async function queryEvents(filter: Filter): Promise<NostrEvent[]> {
+async function queryEvents(relays: string[], filter: Filter): Promise<NostrEvent[]> {
   const p = getPool();
-  const events = await p.querySync(RELAYS, filter, { maxWait: QUERY_MAXWAIT });
-  const statuses = [...p.listConnectionStatus().values()];
-  if (statuses.length > 0 && statuses.every((connected) => !connected)) {
+  const events = await p.querySync(relays, filter, { maxWait: QUERY_MAXWAIT });
+  const connectionStatus = p.listConnectionStatus();
+  const statuses = relays.map((relay) => connectionStatus.get(relay));
+  if (statuses.length > 0 && statuses.every((connected) => connected !== true)) {
     throw new Error("no relay reachable");
   }
   const byId = new Map<string, NostrEvent>();
@@ -47,7 +49,7 @@ async function queryEvents(filter: Filter): Promise<NostrEvent[]> {
  * フィルタは { kinds: [1], "#t": [TAG_MABOROSHI], limit }。
  */
 export async function fetchTaggedEvents(limit = 60): Promise<NostrEvent[]> {
-  return queryEvents({ kinds: [1], "#t": [TAG_MABOROSHI], limit });
+  return queryEvents(RELAYS, { kinds: [1], "#t": [TAG_MABOROSHI], limit });
 }
 
 /**
@@ -56,7 +58,23 @@ export async function fetchTaggedEvents(limit = 60): Promise<NostrEvent[]> {
  * わたしページの「自分の投稿」用。並び・失敗の扱いは fetchTaggedEvents と同じ。
  */
 export async function fetchOwnEvents(pubkey: string, limit = 60): Promise<NostrEvent[]> {
-  return queryEvents({ kinds: [1], "#t": [TAG_MABOROSHI], authors: [pubkey], limit });
+  return queryEvents(RELAYS, { kinds: [1], "#t": [TAG_MABOROSHI], authors: [pubkey], limit });
+}
+
+/**
+ * 投稿本文を NIP-50 全文検索する。検索は検索リレー（SEARCH_RELAYS）専用の機能なので、
+ * 問い合わせ先は一般リレーではなく検索リレーだけにする。
+ * フィルタは { kinds: [1], "#t": [TAG_MABOROSHI], search: <query>, limit } で、
+ * タグでまぼろし写真館の投稿に絞ったうえで本文に query を含むものを引く。
+ * 並び・失敗の扱いは fetchTaggedEvents と同じ。
+ */
+export async function searchPosts(query: string, limit = 60): Promise<NostrEvent[]> {
+  return queryEvents([...SEARCH_RELAYS], {
+    kinds: [1],
+    "#t": [TAG_MABOROSHI],
+    search: query,
+    limit,
+  });
 }
 
 /**

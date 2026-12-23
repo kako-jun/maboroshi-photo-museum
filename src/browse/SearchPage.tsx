@@ -1,0 +1,128 @@
+// 探すページ（React 島）。ひとつの検索欄で、場所は名前（と時代メモ）から
+// 定義データをその場で絞り込み、投稿は本文を NIP-50 検索リレーで探す。
+// 検索は入力の確定（ボタン or Enter）で実行する。写真は元の色のまま出す。
+// 意匠は global.css の .search-* と .feed-* を使う。
+
+import { useRef, useState } from "react";
+import type { FormEvent } from "react";
+import type { Place } from "../data/places.ts";
+import type { PhotoPost } from "./parse.ts";
+import { matchPlaces, normalizeQuery } from "./search.ts";
+import { loadSearchPosts } from "./search-feed.ts";
+
+type SearchState =
+  | { status: "idle" }
+  | { status: "searching"; query: string; places: Place[] }
+  | { status: "ready"; query: string; places: Place[]; posts: PhotoPost[] }
+  | { status: "error"; query: string; places: Place[] };
+
+export default function SearchPage() {
+  const [input, setInput] = useState("");
+  const [state, setState] = useState<SearchState>({ status: "idle" });
+  // 検索が重なったとき、古い検索の結果が新しい結果を上書きしないための連番。
+  const runIdRef = useRef(0);
+
+  const runSearch = (raw: string) => {
+    const query = normalizeQuery(raw);
+    if (query === "") {
+      runIdRef.current += 1;
+      setState({ status: "idle" });
+      return;
+    }
+    const places = matchPlaces(query);
+    const runId = ++runIdRef.current;
+    setState({ status: "searching", query, places });
+    loadSearchPosts(query)
+      .then((posts) => {
+        if (runIdRef.current === runId) setState({ status: "ready", query, places, posts });
+      })
+      .catch(() => {
+        if (runIdRef.current === runId) setState({ status: "error", query, places });
+      });
+  };
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    runSearch(input);
+  };
+
+  return (
+    <div>
+      <form className="search-form" onSubmit={handleSubmit}>
+        <input
+          className="search-input"
+          type="search"
+          value={input}
+          onChange={(event) => setInput(event.target.value)}
+          placeholder="場所の名前や、投稿の言葉"
+          aria-label="検索する言葉"
+        />
+        <button type="submit" className="search-button">
+          探す
+        </button>
+      </form>
+
+      {state.status === "idle" && (
+        <p className="feed-status">
+          場所の名前や、投稿に書かれた言葉で探せます。探したい言葉を入れて「探す」を押してください。
+        </p>
+      )}
+
+      {state.status !== "idle" && (
+        <>
+          <h2 className="search-section-title">場所</h2>
+          {state.places.length === 0 ? (
+            <p className="feed-status">「{state.query}」に合う場所は見つかりませんでした。</p>
+          ) : (
+            state.places.map((place) => (
+              <a className="search-place" href={`/place/${place.id}/`} key={place.id}>
+                <span className="search-place-name">{place.name}</span>
+                <span className="search-place-era">{place.eraNote}</span>
+              </a>
+            ))
+          )}
+
+          <h2 className="search-section-title">投稿</h2>
+          {state.status === "searching" && <p className="feed-status">探しています…</p>}
+          {state.status === "error" && (
+            <div className="feed-status">
+              <p>投稿を読み込めませんでした。通信状態を確認して、もう一度お試しください。</p>
+              <button
+                type="button"
+                className="feed-retry"
+                onClick={() => runSearch(state.query)}
+              >
+                もう一度探す
+              </button>
+            </div>
+          )}
+          {state.status === "ready" &&
+            (state.posts.length === 0 ? (
+              <p className="feed-status">
+                「{state.query}」を含む投稿は見つかりませんでした。
+              </p>
+            ) : (
+              <div className="feed-grid">
+                {state.posts.map((post) => (
+                  <article className="feed-card" key={post.id}>
+                    {post.imageUrls.map((url) => (
+                      <img
+                        key={url}
+                        src={url}
+                        alt={post.caption || "集まった写真"}
+                        loading="lazy"
+                      />
+                    ))}
+                    {post.caption !== "" && <p className="feed-caption">{post.caption}</p>}
+                    <p className="feed-meta">
+                      {post.authorLabel} ／ {post.dateLabel}
+                    </p>
+                  </article>
+                ))}
+              </div>
+            ))}
+        </>
+      )}
+    </div>
+  );
+}
