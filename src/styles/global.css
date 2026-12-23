@@ -257,6 +257,69 @@ body {
   height: 18px;
   accent-color: var(--vermillion);
 }
+/* 顔マスク（スライス8）: 確認用プレビューに枠を重ね、タップで手動追加する。 */
+.post-mask {
+  margin-top: 4px;
+}
+.post-mask-stage {
+  position: relative;
+  margin-top: 10px;
+  border: 1.5px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.post-mask-stage img {
+  width: 100%;
+  display: block;
+  cursor: crosshair;
+}
+.post-mask-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px dashed #8c806c;
+  background: rgba(140, 128, 108, 0.18);
+  padding: 0;
+  cursor: pointer;
+}
+.post-mask-box.is-on {
+  border: 2px solid var(--vermillion);
+  background: rgba(168, 62, 38, 0.22);
+}
+.post-mask-boxes {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.post-mask-boxes li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.post-mask-box-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.post-mask-box-toggle input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--vermillion);
+}
+.post-mask-box-remove {
+  border: 1.5px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 12.5px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
 .post-preview-remove {
   position: absolute;
   top: 6px;
