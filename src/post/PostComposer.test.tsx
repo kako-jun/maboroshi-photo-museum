@@ -5,6 +5,7 @@ import { hasStoredKey } from "../nostr/keys.ts";
 import { uploadImage } from "../nostr/upload.ts";
 import type { NostrEvent } from "../nostr/types.ts";
 import PostComposer from "./PostComposer.tsx";
+import { preprocessImage } from "./preprocess.ts";
 
 vi.mock("../nostr/client.ts", () => ({
   publishEvent: vi.fn(async () => {}),
@@ -18,8 +19,21 @@ vi.mock("../nostr/upload.ts", () => ({
   })),
 }));
 
+// 前処理フックは Canvas 適用を含むため、ここでは差し替える:
+// fadeRecovery 指定時は「補正済み」を模した別ファイルを返す。補正そのものの
+// 正しさは revive/fade-recovery.test.ts と post/preprocess.test.ts の責務。
+vi.mock("./preprocess.ts", () => ({
+  preprocessImage: vi.fn(async (file: File, options?: { fadeRecovery?: boolean }) => {
+    if (options?.fadeRecovery === true) {
+      return new File([await file.arrayBuffer()], "recovered.jpg", { type: "image/jpeg" });
+    }
+    return file;
+  }),
+}));
+
 const publishMock = vi.mocked(publishEvent);
 const uploadMock = vi.mocked(uploadImage);
+const preprocessMock = vi.mocked(preprocessImage);
 
 function storeDummyKey() {
   // 値はダミー（0x01..0x20 の hex）。署名の検証は keys.test.ts の責務。
@@ -33,6 +47,7 @@ describe("PostComposer", () => {
     window.history.replaceState(null, "", "/post/");
     publishMock.mockClear();
     uploadMock.mockClear();
+    preprocessMock.mockClear();
     URL.createObjectURL = vi.fn(() => "blob:preview");
     URL.revokeObjectURL = vi.fn(() => {});
   });
@@ -109,6 +124,63 @@ describe("PostComposer", () => {
     expect(published.sig).toMatch(/^[0-9a-f]{128}$/);
   });
 
+  it("写真を選ぶと退色復活トグル（既定 ON）と補正後プレビュー、区別の説明が出る", async () => {
+    storeDummyKey();
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+
+    const toggle = screen.getByLabelText("写真 1 の退色復活") as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    expect(screen.getByText(/AI が新しい色を足すものではありません/)).toBeInTheDocument();
+    expect(screen.getByAltText("選択した写真 1（補正前）")).toBeInTheDocument();
+    expect(await screen.findByAltText("選択した写真 1（退色復活の補正後）")).toBeInTheDocument();
+  });
+
+  it("退色復活 ON（既定）のまま投稿すると、補正済みファイルがアップロードされる", async () => {
+    storeDummyKey();
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    const uploaded = uploadMock.mock.calls[0]?.[0] as File;
+    expect(uploaded).not.toBe(file);
+    expect(uploaded.name).toBe("recovered.jpg");
+    expect(uploaded.type).toBe("image/jpeg");
+  });
+
+  it("退色復活を OFF にすると補正後プレビューが消え、元のファイルがアップロードされる", async () => {
+    storeDummyKey();
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+    expect(await screen.findByAltText("選択した写真 1（退色復活の補正後）")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("写真 1 の退色復活"));
+    expect(screen.queryByAltText("選択した写真 1（退色復活の補正後）")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    expect(uploadMock.mock.calls[0]?.[0]).toBe(file);
+  });
+
   it("NIP-07 拡張の注入が遅れても、拡張ボタンが後から出る", async () => {
     render(<PostComposer />);
     expect(
@@ -148,6 +220,79 @@ describe("PostComposer", () => {
     });
     expect(uploadMock).toHaveBeenCalledTimes(1);
     expect(publishMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("補正後プレビューの生成中はプレースホルダが出て、補正後の画像はまだ出ない", async () => {
+    storeDummyKey();
+    // 生成が終わらない状態を模す。
+    preprocessMock.mockImplementationOnce(() => new Promise<File>(() => {}));
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+
+    expect(await screen.findByText("補正後を生成中…")).toBeInTheDocument();
+    expect(screen.queryByAltText("選択した写真 1（退色復活の補正後）")).not.toBeInTheDocument();
+  });
+
+  it("補正後プレビューの生成に失敗したら、控えめな失敗表示が出る", async () => {
+    storeDummyKey();
+    preprocessMock.mockRejectedValueOnce(new Error("デコード失敗"));
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+
+    expect(await screen.findByText("補正後プレビューを作れませんでした")).toBeInTheDocument();
+    expect(screen.queryByAltText("選択した写真 1（退色復活の補正後）")).not.toBeInTheDocument();
+  });
+
+  it("補正後プレビューの生成は、生成中の写真に対して二重に走らない", async () => {
+    storeDummyKey();
+    // プレビュー URL を写真ごとに一意にする（既定のモックは全て同じ URL）。
+    let urlCount = 0;
+    (URL.createObjectURL as ReturnType<typeof vi.fn>).mockImplementation(
+      () => `blob:preview-${(urlCount += 1)}`,
+    );
+    let calls = 0;
+    const resolvers: Array<(f: File) => void> = [];
+    preprocessMock.mockImplementation(() => {
+      calls += 1;
+      return new Promise<File>((resolve) => {
+        resolvers.push(resolve);
+      });
+    });
+    try {
+      render(<PostComposer />);
+      const input = screen.getByLabelText("写真を選ぶ", { selector: "input" });
+      const file1 = new File([new Uint8Array([1])], "a.jpg", { type: "image/jpeg" });
+      const file2 = new File([new Uint8Array([2])], "b.jpg", { type: "image/jpeg" });
+      fireEvent.change(input, { target: { files: [file1] } });
+      // 1枚目の生成が終わらないうちに2枚目を足す。photos が変わって effect が
+      // 回り直しても、生成中の1枚目はガードで二重に走らない（2回で止まる）。
+      fireEvent.change(input, { target: { files: [file2] } });
+      expect(calls).toBe(2);
+
+      for (const resolve of resolvers) {
+        resolve(new File([new Uint8Array([9])], "recovered.jpg", { type: "image/jpeg" }));
+      }
+      expect(await screen.findByAltText("選択した写真 1（退色復活の補正後）")).toBeInTheDocument();
+      expect(await screen.findByAltText("選択した写真 2（退色復活の補正後）")).toBeInTheDocument();
+    } finally {
+      // モック工場の既定実装に戻す（後続テストへの影響防止）。
+      preprocessMock.mockImplementation(
+        async (file: File, options?: { fadeRecovery?: boolean }) => {
+          if (options?.fadeRecovery === true) {
+            return new File([await file.arrayBuffer()], "recovered.jpg", { type: "image/jpeg" });
+          }
+          return file;
+        },
+      );
+    }
   });
 
   it("publish に失敗したらエラーを出し、フォームは残る", async () => {

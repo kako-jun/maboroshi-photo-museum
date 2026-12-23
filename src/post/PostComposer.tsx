@@ -5,6 +5,11 @@
 // アップロード → イベント構築（nostr/events.ts の純粋関数）→ 署名（nostr/keys.ts）→
 // publish（nostr/client.ts）」の順で進み、成功したら場所ページへのリンクを出す。
 // 写真は元の色のまま扱う（灰色化しない）。
+//
+// 退色復活（スライス7）: 写真ごとに「退色復活」トグル（既定 ON）を持ち、
+// 選択直後に前処理フックで補正後プレビューを作って補正前と並べて見せる。
+// 投稿時は補正済みのファイルがあればそれを使い、無ければ前処理フックに
+// かけ直す。トグル OFF の写真は元のファイルのまま送る。
 
 import { useEffect, useRef, useState } from "react";
 import { shortPubkey } from "../browse/parse.ts";
@@ -28,6 +33,13 @@ import { preprocessImage } from "./preprocess.ts";
 interface SelectedPhoto {
   file: File;
   previewUrl: string;
+  /** 退色復活トグル（既定 ON）。OFF の写真は元のまま送る。 */
+  revive: boolean;
+  /** 補正済みファイルとそのプレビュー URL。補正が終わるまで（または失敗時）は null。 */
+  revivedFile: File | null;
+  revivedUrl: string | null;
+  /** プレビュー生成に失敗したか。失敗時は控えめな表示を出し、自動では再試行しない。 */
+  reviveFailed: boolean;
 }
 
 type Phase =
@@ -80,6 +92,14 @@ export default function PostComposer() {
   // 二重送信防止の ref ガード。phase の state 反映は非同期なので、state だけでは
   // 連続クリックの2回目が反映前に素通りしうる。送信中は ref で即座に弾く。
   const submittingRef = useRef(false);
+  // 補正後プレビューの生成中ガード（previewUrl をキーにする）。photos の変化の
+  // たびに effect が回り直すため、state だけでは同じ写真の全画素処理が二重に
+  // 走りうる。生成中のキーを ref で持ち、走行中は二度目を弾く。
+  const previewProcessingRef = useRef<Set<string>>(new Set());
+  // アンマウント検出。生成中の処理は effect の回り直しでは打ち切らない
+  // （打ち切ると、ガードで再実行もされずプレビューが永遠に来なくなる）ため、
+  // 破棄判定は「写真が消えたか」と「アンマウントしたか」だけで行う。
+  const mountedRef = useRef(true);
   const nip07Available = useNip07Available();
 
   const place = findPlace(placeId);
@@ -107,11 +127,62 @@ export default function PostComposer() {
   // プレビュー URL の後片付け（アンマウント時）。
   useEffect(() => {
     return () => {
+      mountedRef.current = false;
       for (const photo of photosRef.current) {
         URL.revokeObjectURL(photo.previewUrl);
+        if (photo.revivedUrl !== null) URL.revokeObjectURL(photo.revivedUrl);
       }
     };
   }, []);
+
+  // 退色復活の補正後プレビュー生成。トグル ON で補正済みがまだ無い写真について、
+  // 前処理フックで補正し、結果ファイルとプレビュー URL を控える（投稿時にも
+  // そのまま使う）。同じ写真の処理は previewProcessingRef で二重に走らせない。
+  // 補正に失敗した写真は reviveFailed を立てて控えめな表示に留め、自動では
+  // 再試行しない（投稿時は handleSubmit 側でかけ直し、そこで失敗すれば
+  // エラーになる。トグルを切り替えたら再試行できる）。
+  useEffect(() => {
+    for (const photo of photos) {
+      if (!photo.revive || photo.revivedFile !== null || photo.reviveFailed) continue;
+      const key = photo.previewUrl;
+      if (previewProcessingRef.current.has(key)) continue;
+      previewProcessingRef.current.add(key);
+      const target = photo;
+      preprocessImage(target.file, { fadeRecovery: true })
+        .then((processed) => {
+          if (processed === target.file) return;
+          const url = URL.createObjectURL(processed);
+          if (!mountedRef.current) {
+            URL.revokeObjectURL(url);
+            return;
+          }
+          setPhotos((prev) => {
+            // 処理中に取り消されていたら、行き場のない URL を解放して捨てる。
+            if (!prev.some((p) => p.previewUrl === target.previewUrl)) {
+              URL.revokeObjectURL(url);
+              return prev;
+            }
+            return prev.map((p) => {
+              if (p.previewUrl !== target.previewUrl) return p;
+              // URL の差し替え時は旧 URL を解放する（リーク防止）。
+              if (p.revivedUrl !== null) URL.revokeObjectURL(p.revivedUrl);
+              return { ...p, revivedFile: processed, revivedUrl: url };
+            });
+          });
+        })
+        .catch(() => {
+          if (!mountedRef.current) return;
+          setPhotos((prev) =>
+            prev.map((p) =>
+              p.previewUrl === target.previewUrl ? { ...p, reviveFailed: true } : p,
+            ),
+          );
+        })
+        .finally(() => {
+          previewProcessingRef.current.delete(key);
+        });
+    }
+  }, [photos]);
 
   function handlePlaceChange(next: string) {
     setPlaceId(next);
@@ -124,6 +195,10 @@ export default function PostComposer() {
     const added: SelectedPhoto[] = [...list].map((file) => ({
       file,
       previewUrl: URL.createObjectURL(file),
+      revive: true,
+      revivedFile: null,
+      revivedUrl: null,
+      reviveFailed: false,
     }));
     if (added.length > 0) {
       setPhotos((prev) => [...prev, ...added]);
@@ -134,9 +209,19 @@ export default function PostComposer() {
   function handleRemovePhoto(index: number) {
     setPhotos((prev) => {
       const target = prev[index];
-      if (target !== undefined) URL.revokeObjectURL(target.previewUrl);
+      if (target !== undefined) {
+        URL.revokeObjectURL(target.previewUrl);
+        if (target.revivedUrl !== null) URL.revokeObjectURL(target.revivedUrl);
+      }
       return prev.filter((_, i) => i !== index);
     });
+  }
+
+  function handleToggleRevive(index: number) {
+    // 失敗フラグは切り替えで落とす（ON に戻したらプレビュー生成を再試行できる）。
+    setPhotos((prev) =>
+      prev.map((p, i) => (i === index ? { ...p, revive: !p.revive, reviveFailed: false } : p)),
+    );
   }
 
   async function handleSubmit() {
@@ -147,7 +232,11 @@ export default function PostComposer() {
       for (let i = 0; i < photos.length; i++) {
         const photo = photos[i] as SelectedPhoto;
         setPhase({ status: "working", label: `写真を送っています（${i + 1}／${photos.length}枚）…` });
-        const processed = await preprocessImage(photo.file);
+        // 退色復活 ON: 補正済みがあればそれを、無ければ（プレビュー生成に
+        // 失敗していた場合）ここでかけ直す。OFF: 元のまま送る。
+        const processed = photo.revive
+          ? (photo.revivedFile ?? (await preprocessImage(photo.file, { fadeRecovery: true })))
+          : photo.file;
         const uploaded = await uploadImage(processed);
         images.push({ url: uploaded.url, mime: uploaded.mime === "" ? undefined : uploaded.mime });
       }
@@ -175,6 +264,7 @@ export default function PostComposer() {
   function handleReset() {
     for (const photo of photos) {
       URL.revokeObjectURL(photo.previewUrl);
+      if (photo.revivedUrl !== null) URL.revokeObjectURL(photo.revivedUrl);
     }
     setPhotos([]);
     setCaption("");
@@ -271,22 +361,62 @@ export default function PostComposer() {
         />
       </label>
       {photos.length > 0 && (
-        <div className="post-previews">
-          {photos.map((photo, index) => (
-            <figure className="post-preview" key={photo.previewUrl}>
-              <img src={photo.previewUrl} alt={`選択した写真 ${index + 1}`} />
-              <button
-                type="button"
-                className="post-preview-remove"
-                aria-label={`写真 ${index + 1} を取り消す`}
-                onClick={() => handleRemovePhoto(index)}
-                disabled={working}
-              >
-                ×
-              </button>
-            </figure>
-          ))}
-        </div>
+        <>
+          <p className="post-note">
+            退色復活は、色あせた写真の色かぶりを取り除き、元の色味を取り戻す処理です。
+            AI が新しい色を足すものではありません。写真ごとに切れます。
+          </p>
+          <div className="post-photos">
+            {photos.map((photo, index) => (
+              <div className="post-photo" key={photo.previewUrl}>
+                <div className="post-photo-pair">
+                  <figure className="post-preview">
+                    <img src={photo.previewUrl} alt={`選択した写真 ${index + 1}（補正前）`} />
+                    <figcaption className="post-preview-caption">補正前</figcaption>
+                    <button
+                      type="button"
+                      className="post-preview-remove"
+                      aria-label={`写真 ${index + 1} を取り消す`}
+                      onClick={() => handleRemovePhoto(index)}
+                      disabled={working}
+                    >
+                      ×
+                    </button>
+                  </figure>
+                  {photo.revive && photo.revivedUrl !== null && (
+                    <figure className="post-preview">
+                      <img
+                        src={photo.revivedUrl}
+                        alt={`選択した写真 ${index + 1}（退色復活の補正後）`}
+                      />
+                      <figcaption className="post-preview-caption">補正後</figcaption>
+                    </figure>
+                  )}
+                  {photo.revive && photo.revivedUrl === null && (
+                    <figure className="post-preview">
+                      <div className="post-preview-placeholder">
+                        {photo.reviveFailed
+                          ? "補正後プレビューを作れませんでした"
+                          : "補正後を生成中…"}
+                      </div>
+                      <figcaption className="post-preview-caption">補正後</figcaption>
+                    </figure>
+                  )}
+                </div>
+                <label className="post-revive-toggle">
+                  <input
+                    type="checkbox"
+                    checked={photo.revive}
+                    onChange={() => handleToggleRevive(index)}
+                    disabled={working}
+                    aria-label={`写真 ${index + 1} の退色復活`}
+                  />
+                  退色復活
+                </label>
+              </div>
+            ))}
+          </div>
+        </>
       )}
 
       <label className="post-label" htmlFor="post-caption">
