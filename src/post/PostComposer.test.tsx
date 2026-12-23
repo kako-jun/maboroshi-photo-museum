@@ -18,6 +18,18 @@ vi.mock("../nostr/upload.ts", () => ({
   })),
 }));
 
+// 前処理フックは Canvas 適用を含むため、ここでは差し替える:
+// fadeRecovery 指定時は「補正済み」を模した別ファイルを返す。補正そのものの
+// 正しさは revive/fade-recovery.test.ts と post/preprocess.test.ts の責務。
+vi.mock("./preprocess.ts", () => ({
+  preprocessImage: vi.fn(async (file: File, options?: { fadeRecovery?: boolean }) => {
+    if (options?.fadeRecovery === true) {
+      return new File([await file.arrayBuffer()], "recovered.jpg", { type: "image/jpeg" });
+    }
+    return file;
+  }),
+}));
+
 const publishMock = vi.mocked(publishEvent);
 const uploadMock = vi.mocked(uploadImage);
 
@@ -107,6 +119,63 @@ describe("PostComposer", () => {
     expect(published.content).toBe("閉店の年\nhttps://image.nostr.build/uploaded.jpg");
     expect(published.pubkey).toMatch(/^[0-9a-f]{64}$/);
     expect(published.sig).toMatch(/^[0-9a-f]{128}$/);
+  });
+
+  it("写真を選ぶと退色復活トグル（既定 ON）と補正後プレビュー、区別の説明が出る", async () => {
+    storeDummyKey();
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+
+    const toggle = screen.getByLabelText("写真 1 の退色復活") as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    expect(screen.getByText(/AI が新しい色を足すものではありません/)).toBeInTheDocument();
+    expect(screen.getByAltText("選択した写真 1（補正前）")).toBeInTheDocument();
+    expect(await screen.findByAltText("選択した写真 1（退色復活の補正後）")).toBeInTheDocument();
+  });
+
+  it("退色復活 ON（既定）のまま投稿すると、補正済みファイルがアップロードされる", async () => {
+    storeDummyKey();
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    const uploaded = uploadMock.mock.calls[0]?.[0] as File;
+    expect(uploaded).not.toBe(file);
+    expect(uploaded.name).toBe("recovered.jpg");
+    expect(uploaded.type).toBe("image/jpeg");
+  });
+
+  it("退色復活を OFF にすると補正後プレビューが消え、元のファイルがアップロードされる", async () => {
+    storeDummyKey();
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+    expect(await screen.findByAltText("選択した写真 1（退色復活の補正後）")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("写真 1 の退色復活"));
+    expect(screen.queryByAltText("選択した写真 1（退色復活の補正後）")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    expect(uploadMock.mock.calls[0]?.[0]).toBe(file);
   });
 
   it("NIP-07 拡張の注入が遅れても、拡張ボタンが後から出る", async () => {
