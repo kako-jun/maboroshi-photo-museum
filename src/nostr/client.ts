@@ -11,6 +11,13 @@ import type { NostrEvent } from "./types.ts";
 // 期限内に届いたイベントだけで解決する（部分結果でも空でも UI は前へ進む）。
 const QUERY_MAXWAIT = 4000;
 
+// 保存の土台取得専用の最大待ち時間（ms）。querySync は全リレーの EOSE で解決し、
+// maxWait は「EOSE を返さないリレーを見なし EOSE にするまでの上限」として働く。
+// 読み取り用の QUERY_MAXWAIT（4秒）では、応答の遅いリレーにある最新の kind:0 を
+// 取りこぼしたまま土台が決まってしまうおそれがあるため、既存 kind:0 を上書きする
+// 保存の土台では上限を長く取り、全リレーの応答が揃うまで待つ。
+const PROFILE_SAVE_MAXWAIT = 15000;
+
 // SimplePool はシングルトンとして遅延生成する（最初の取得時に WebSocket 接続）。
 let pool: SimplePool | null = null;
 
@@ -28,10 +35,18 @@ function getPool(): SimplePool {
  * - 問い合わせ先のリレーにひとつも接続できなかった場合は throw する
  *   （呼び出し側が「取得失敗」を表示できる）。接続できたうえで 0 件なのは
  *   正常（まだ投稿が無い）として空配列を返す。
+ * - options.maxWait は EOSE 待ちの上限（ms）で、既定は読み取り用の QUERY_MAXWAIT。
+ *   全リレーの応答の揃い具合を厳密にしたい保存の土台取得だけが長くする。
  */
-async function queryEvents(relays: string[], filter: Filter): Promise<NostrEvent[]> {
+async function queryEvents(
+  relays: string[],
+  filter: Filter,
+  options?: { maxWait?: number },
+): Promise<NostrEvent[]> {
   const p = getPool();
-  const events = await p.querySync(relays, filter, { maxWait: QUERY_MAXWAIT });
+  const events = await p.querySync(relays, filter, {
+    maxWait: options?.maxWait ?? QUERY_MAXWAIT,
+  });
   const connectionStatus = p.listConnectionStatus();
   const statuses = relays.map((relay) => connectionStatus.get(relay));
   if (statuses.length > 0 && statuses.every((connected) => connected !== true)) {
@@ -87,6 +102,23 @@ export async function searchPosts(query: string, limit = 60): Promise<NostrEvent
 export async function fetchProfileEvents(pubkeys: string[]): Promise<NostrEvent[]> {
   if (pubkeys.length === 0) return [];
   return queryEvents(RELAYS, { kinds: [0], authors: pubkeys, limit: pubkeys.length * 2 });
+}
+
+/**
+ * 保存の土台専用: 自分（指定 pubkey）の kind:0 を、全リレーの EOSE を待って取得する。
+ * 表示名の保存（browse/profiles の loadOwnProfileContent）だけが使う。
+ * 読み取り用の fetchProfileEvents と違い、maxWait を PROFILE_SAVE_MAXWAIT まで延ばし、
+ * 応答の遅いリレーのイベントも取りこぼさずに、届いた最新の kind:0 を土台にできるようにする。
+ * どのリレーにも接続できなければ throw する（呼び出し側は保存を中止する）。
+ * フィルタは { kinds: [0], authors: [pubkey], limit: 2 }（fetchProfileEvents で
+ * 著者が1人の場合と同じ形）。
+ */
+export async function fetchProfileEventsForSave(pubkey: string): Promise<NostrEvent[]> {
+  return queryEvents(
+    RELAYS,
+    { kinds: [0], authors: [pubkey], limit: 2 },
+    { maxWait: PROFILE_SAVE_MAXWAIT },
+  );
 }
 
 /**

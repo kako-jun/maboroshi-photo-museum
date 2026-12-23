@@ -26,6 +26,26 @@ export function buildNip98AuthEvent(url: string, method: string, createdAt?: num
   };
 }
 
+/**
+ * プロフィール（kind:0）のテンプレートを構築する。
+ *
+ * kind:0 は著者ごとに1件が正の replaceable イベントで、タグは付けない
+ * （自動付与タグの t / client は写真投稿＝kind:1 のためのもので、プロフィールには載せない）。
+ * content はプロフィール項目の JSON 文字列そのまま（組み立ては browse/profiles の
+ * mergeProfileName の責務で、既存項目を保持したうえで name だけ差し替える）。
+ */
+export function buildProfileTemplate(input: {
+  content: string;
+  createdAt?: number;
+}): EventTemplate {
+  return {
+    kind: 0,
+    created_at: input.createdAt ?? nowSec(),
+    tags: [],
+    content: input.content,
+  };
+}
+
 /** 投稿する写真1枚ぶんの情報。imeta（NIP-92）の材料になる。 */
 export interface PostImage {
   url: string;

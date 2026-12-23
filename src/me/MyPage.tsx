@@ -4,6 +4,8 @@
 //   nostr/keys.ts の API で判定し、公開鍵（npub）の表示とコピー、鍵の操作
 //   （nsec 控え・取り込み・NIP-07 切替・新規作成）を出す。鍵まわりの部品は
 //   投稿ページと共有（post/KeySetup.tsx）。
+// - 自分の表示名（kind:0）は表示に加えて編集もできる。保存は browse/profiles の
+//   saveDisplayName 経由で、既存の kind:0 の name だけを差し替えて公開する。
 // - 自分の投稿は browse/own-feed.ts で取得し、写真つきカードで新しい順に並べる。
 //   読み込み中／0件／取得失敗の3状態を持つ。鍵が無い場合は投稿の代わりに
 //   鍵の用意を案内する。
@@ -16,7 +18,7 @@ import { useEffect, useState } from "react";
 import { nip19 } from "nostr-tools";
 import { loadOwnPosts } from "../browse/own-feed.ts";
 import type { PhotoPost } from "../browse/parse.ts";
-import { loadAuthorNames } from "../browse/profiles.ts";
+import { loadAuthorNames, saveDisplayName } from "../browse/profiles.ts";
 import {
   generateAndStoreSecretKey,
   getPublicKeyHex,
@@ -162,7 +164,7 @@ function KeySection({
           : "このブラウザに保存されている鍵（ローカル鍵）で投稿します。"}
       </p>
 
-      <OwnName pubkey={keyInfo.pubkey} />
+      <NameEditor pubkey={keyInfo.pubkey} />
 
       <span className="post-label">あなたの公開鍵（npub）</span>
       <NpubDisplay pubkey={keyInfo.pubkey} />
@@ -200,29 +202,92 @@ function KeySection({
   );
 }
 
+type NameSavePhase =
+  | { status: "idle" }
+  | { status: "saving" }
+  | { status: "done" }
+  | { status: "error"; message: string };
+
 /**
- * 自分の表示名（kind:0）が引ければ、公開鍵の上に併せて出す。
- * 名前が無い・取得できない場合は何も出さない（表示を壊さない）。
+ * 自分の表示名の表示と編集（kind:0 の公開）。
+ *
+ * - 現在の名前（kind:0）が引ければ、公開鍵の上に併せて出す（引けなければ出さない）。
+ * - 編集欄の初期値は現在の名前。保存すると browse/profiles の saveDisplayName が
+ *   最新の kind:0 を取得し、name だけを差し替えて公開する（他の項目は保持される）。
+ * - 空の名前は保存不可（ボタンを無効化し、その旨を出す）。名前の削除は扱わない。
+ * - 保存が成功したら画面の表示名もその場で更新する。失敗したら理由を出す。
  */
-function OwnName({ pubkey }: { pubkey: string }) {
+function NameEditor({ pubkey }: { pubkey: string }) {
   const [name, setName] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [phase, setPhase] = useState<NameSavePhase>({ status: "idle" });
 
   useEffect(() => {
     let cancelled = false;
     setName(null);
+    setDraft("");
+    setPhase({ status: "idle" });
     loadAuthorNames([pubkey]).then((names) => {
-      if (!cancelled) setName(names.get(pubkey) ?? null);
+      if (cancelled) return;
+      const current = names.get(pubkey) ?? null;
+      setName(current);
+      setDraft(current ?? "");
     });
     return () => {
       cancelled = true;
     };
   }, [pubkey]);
 
-  if (name === null) return null;
+  const trimmed = draft.trim();
+  const canSave = trimmed !== "" && phase.status !== "saving";
+
+  async function handleSave() {
+    setPhase({ status: "saving" });
+    try {
+      await saveDisplayName(pubkey, trimmed);
+      setName(trimmed);
+      setPhase({ status: "done" });
+    } catch (error) {
+      setPhase({
+        status: "error",
+        message:
+          error instanceof Error
+            ? error.message
+            : "表示名を保存できませんでした。もう一度お試しください。",
+      });
+    }
+  }
+
   return (
     <>
-      <span className="post-label">あなたの表示名</span>
-      <p className="post-note">{name}</p>
+      {name !== null && (
+        <>
+          <span className="post-label">あなたの表示名</span>
+          <p className="post-note">{name}</p>
+        </>
+      )}
+      <label className="post-label" htmlFor="me-display-name">
+        表示名を設定する
+      </label>
+      <input
+        id="me-display-name"
+        className="post-textarea"
+        type="text"
+        value={draft}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setPhase({ status: "idle" });
+        }}
+        placeholder="例: まぼろし太郎"
+      />
+      {trimmed === "" && (
+        <p className="post-note">表示名を入力すると保存できます（空では保存できません）。</p>
+      )}
+      <button type="button" className="post-secondary" onClick={handleSave} disabled={!canSave}>
+        {phase.status === "saving" ? "保存しています…" : "表示名を保存する"}
+      </button>
+      {phase.status === "done" && <p className="post-note">表示名を保存しました。</p>}
+      {phase.status === "error" && <p className="post-error">{phase.message}</p>}
     </>
   );
 }

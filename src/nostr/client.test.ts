@@ -13,7 +13,13 @@ vi.mock("nostr-tools/pool", () => ({
 }));
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fetchOwnEvents, fetchProfileEvents, fetchTaggedEvents, searchPosts } from "./client.ts";
+import {
+  fetchOwnEvents,
+  fetchProfileEvents,
+  fetchProfileEventsForSave,
+  fetchTaggedEvents,
+  searchPosts,
+} from "./client.ts";
 import { RELAYS, SEARCH_RELAYS, TAG_MABOROSHI } from "./constants.ts";
 import type { NostrEvent } from "./types.ts";
 
@@ -180,5 +186,39 @@ describe("fetchProfileEvents", () => {
     querySyncMock.mockResolvedValue([]);
     listConnectionStatusMock.mockReturnValue(new Map(RELAYS.map((r) => [r, false])));
     await expect(fetchProfileEvents(["pk-a"])).rejects.toThrow("no relay reachable");
+  });
+});
+
+describe("fetchProfileEventsForSave", () => {
+  beforeEach(() => {
+    querySyncMock.mockReset();
+    listConnectionStatusMock.mockReset();
+    listConnectionStatusMock.mockReturnValue(new Map(RELAYS.map((r) => [r, true])));
+  });
+
+  it("RELAYS へ kinds:[0] と authors で問い合わせ、EOSE 待ちの上限（maxWait）を延ばして渡す", async () => {
+    querySyncMock.mockResolvedValue([]);
+    await fetchProfileEventsForSave("pk-a");
+    expect(querySyncMock).toHaveBeenCalledTimes(1);
+    expect(querySyncMock.mock.calls[0]?.[0]).toEqual(RELAYS);
+    expect(querySyncMock.mock.calls[0]?.[1]).toEqual({
+      kinds: [0],
+      authors: ["pk-a"],
+      limit: 2,
+    });
+    // 保存の土台は全リレーの EOSE を待つため、読み取り用（4000）より長い上限を渡す。
+    expect(querySyncMock.mock.calls[0]?.[2]).toEqual({ maxWait: 15000 });
+  });
+
+  it("読み取り用の fetchProfileEvents は従来どおり maxWait 4000 のまま（挙動を変えない）", async () => {
+    querySyncMock.mockResolvedValue([]);
+    await fetchProfileEvents(["pk-a"]);
+    expect(querySyncMock.mock.calls[0]?.[2]).toEqual({ maxWait: 4000 });
+  });
+
+  it("どのリレーにも接続できなければ throw する（保存を中止できる）", async () => {
+    querySyncMock.mockResolvedValue([]);
+    listConnectionStatusMock.mockReturnValue(new Map(RELAYS.map((r) => [r, false])));
+    await expect(fetchProfileEventsForSave("pk-a")).rejects.toThrow("no relay reachable");
   });
 });

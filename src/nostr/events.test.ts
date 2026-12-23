@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildNip98AuthEvent, buildPhotoPostTemplate } from "./events.ts";
+import { buildNip98AuthEvent, buildPhotoPostTemplate, buildProfileTemplate } from "./events.ts";
 
 const IMG1 = "https://image.nostr.build/aaa.jpg";
 const IMG2 = "https://image.nostr.build/bbb.png";
@@ -78,5 +78,24 @@ describe("buildPhotoPostTemplate", () => {
     expect(() => buildPhotoPostTemplate({ placeId: "", images: [{ url: IMG1 }] })).toThrow();
     expect(() => buildPhotoPostTemplate({ placeId: "  ", images: [{ url: IMG1 }] })).toThrow();
     expect(() => buildPhotoPostTemplate({ placeId: "daiei-kanazawa", images: [] })).toThrow();
+  });
+});
+
+describe("buildProfileTemplate", () => {
+  it("kind 0 でタグなし、content は渡された JSON 文字列そのまま", () => {
+    const content = JSON.stringify({ name: "まぼろし太郎", about: "自己紹介" });
+    const ev = buildProfileTemplate({ content, createdAt: 1700000000 });
+    expect(ev.kind).toBe(0);
+    expect(ev.created_at).toBe(1700000000);
+    expect(ev.tags).toEqual([]);
+    expect(ev.content).toBe(content);
+  });
+
+  it("createdAt を省略すると現在時刻（秒）が入る", () => {
+    const before = Math.floor(Date.now() / 1000);
+    const ev = buildProfileTemplate({ content: "{}" });
+    const after = Math.floor(Date.now() / 1000);
+    expect(ev.created_at).toBeGreaterThanOrEqual(before);
+    expect(ev.created_at).toBeLessThanOrEqual(after);
   });
 });
