@@ -3,14 +3,17 @@
 // resolveLatestProfileContent）は直接、合成（loadAuthorNames /
 // withAuthorNames / loadOwnProfileContent / saveDisplayName）は取得層
 // （nostr/client）と署名（nostr/keys）をモックして検証する。
-const { fetchProfileEventsMock, publishEventMock, signTemplateMock } = vi.hoisted(() => ({
-  fetchProfileEventsMock: vi.fn(),
-  publishEventMock: vi.fn(),
-  signTemplateMock: vi.fn(),
-}));
+const { fetchProfileEventsMock, fetchProfileEventsForSaveMock, publishEventMock, signTemplateMock } =
+  vi.hoisted(() => ({
+    fetchProfileEventsMock: vi.fn(),
+    fetchProfileEventsForSaveMock: vi.fn(),
+    publishEventMock: vi.fn(),
+    signTemplateMock: vi.fn(),
+  }));
 
 vi.mock("../nostr/client.ts", () => ({
   fetchProfileEvents: fetchProfileEventsMock,
+  fetchProfileEventsForSave: fetchProfileEventsForSaveMock,
   publishEvent: publishEventMock,
 }));
 
@@ -229,29 +232,62 @@ describe("resolveLatestProfileContent", () => {
     expect(resolveLatestProfileContent([profileEvent({ pubkey: PK_B })], PK_A)).toBeNull();
     expect(resolveLatestProfileContent([profileEvent({ kind: 1 })], PK_A)).toBeNull();
   });
+
+  it("created_at が同点なら、イベント id の辞書順で大きい方を採用する（入力順に依らない）", () => {
+    const a = profileEvent({
+      id: "aaaa",
+      created_at: 200,
+      content: JSON.stringify({ name: "A" }),
+    });
+    const b = profileEvent({
+      id: "bbbb",
+      created_at: 200,
+      content: JSON.stringify({ name: "B" }),
+    });
+    expect(resolveLatestProfileContent([a, b], PK_A)).toBe(b.content);
+    expect(resolveLatestProfileContent([b, a], PK_A)).toBe(b.content);
+  });
+
+  it("created_at が違えば、同点タイブレークより created_at の大きい方を優先する", () => {
+    const newer = profileEvent({
+      id: "aaaa",
+      created_at: 300,
+      content: JSON.stringify({ name: "新しい" }),
+    });
+    const older = profileEvent({
+      id: "zzzz",
+      created_at: 200,
+      content: JSON.stringify({ name: "古い" }),
+    });
+    expect(resolveLatestProfileContent([older, newer], PK_A)).toBe(newer.content);
+  });
 });
 
 describe("loadOwnProfileContent", () => {
   beforeEach(() => {
     fetchProfileEventsMock.mockReset();
+    fetchProfileEventsForSaveMock.mockReset();
   });
 
-  it("自分の pubkey で取得し、最新の kind:0 の content を返す", async () => {
-    fetchProfileEventsMock.mockResolvedValue([
+  it("EOSE 待ちの専用取得（fetchProfileEventsForSave）で自分の kind:0 を取り、最新の content を返す", async () => {
+    fetchProfileEventsForSaveMock.mockResolvedValue([
       profileEvent({ id: "old", created_at: 100, content: JSON.stringify({ name: "古い" }) }),
       profileEvent({ id: "new", created_at: 200, content: JSON.stringify({ name: "新しい" }) }),
     ]);
     await expect(loadOwnProfileContent(PK_A)).resolves.toBe(JSON.stringify({ name: "新しい" }));
-    expect(fetchProfileEventsMock).toHaveBeenCalledWith([PK_A]);
+    expect(fetchProfileEventsForSaveMock).toHaveBeenCalledTimes(1);
+    expect(fetchProfileEventsForSaveMock).toHaveBeenCalledWith(PK_A);
+    // 読み取り用の取得（部分結果で進む方）は保存の土台には使わない。
+    expect(fetchProfileEventsMock).not.toHaveBeenCalled();
   });
 
   it("kind:0 がまだ無ければ null", async () => {
-    fetchProfileEventsMock.mockResolvedValue([]);
+    fetchProfileEventsForSaveMock.mockResolvedValue([]);
     await expect(loadOwnProfileContent(PK_A)).resolves.toBeNull();
   });
 
   it("取得失敗時は throw する（空として扱わない）", async () => {
-    fetchProfileEventsMock.mockRejectedValue(new Error("no relay reachable"));
+    fetchProfileEventsForSaveMock.mockRejectedValue(new Error("no relay reachable"));
     await expect(loadOwnProfileContent(PK_A)).rejects.toThrow("no relay reachable");
   });
 });
@@ -259,6 +295,7 @@ describe("loadOwnProfileContent", () => {
 describe("saveDisplayName", () => {
   beforeEach(() => {
     fetchProfileEventsMock.mockReset();
+    fetchProfileEventsForSaveMock.mockReset();
     publishEventMock.mockReset();
     signTemplateMock.mockReset();
     signTemplateMock.mockImplementation(async (template: EventTemplate) => ({
@@ -271,7 +308,7 @@ describe("saveDisplayName", () => {
   });
 
   it("既存 kind:0 の他の項目を保持し、name だけ差し替えた kind:0 を署名・公開する", async () => {
-    fetchProfileEventsMock.mockResolvedValue([
+    fetchProfileEventsForSaveMock.mockResolvedValue([
       profileEvent({
         content: JSON.stringify({ name: "古い名前", about: "自己紹介", picture: "https://example.com/me.jpg" }),
       }),
@@ -291,7 +328,7 @@ describe("saveDisplayName", () => {
   });
 
   it("kind:0 がまだ無い場合は name だけの content で公開する", async () => {
-    fetchProfileEventsMock.mockResolvedValue([]);
+    fetchProfileEventsForSaveMock.mockResolvedValue([]);
     await saveDisplayName(PK_A, "まぼろし太郎");
     const template = signTemplateMock.mock.calls[0]?.[0] as EventTemplate;
     expect(JSON.parse(template.content)).toEqual({ name: "まぼろし太郎" });
@@ -299,14 +336,36 @@ describe("saveDisplayName", () => {
   });
 
   it("最新の kind:0 の取得に失敗したら、署名・公開をせず throw する（他の項目を消さない）", async () => {
-    fetchProfileEventsMock.mockRejectedValue(new Error("no relay reachable"));
+    fetchProfileEventsForSaveMock.mockRejectedValue(new Error("no relay reachable"));
     await expect(saveDisplayName(PK_A, "新しい名前")).rejects.toThrow("no relay reachable");
     expect(signTemplateMock).not.toHaveBeenCalled();
     expect(publishEventMock).not.toHaveBeenCalled();
   });
 
+  it("土台の取得（EOSE 待ち）が完了するまでは署名・公開に進まない", async () => {
+    let resolveFetch: (events: NostrEvent[]) => void = () => {};
+    fetchProfileEventsForSaveMock.mockReturnValue(
+      new Promise<NostrEvent[]>((resolve) => {
+        resolveFetch = resolve;
+      }),
+    );
+    const saving = saveDisplayName(PK_A, "新しい名前");
+    // 取得が保留中（全リレーの応答が揃っていない段階）では前へ進まない。
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(signTemplateMock).not.toHaveBeenCalled();
+    expect(publishEventMock).not.toHaveBeenCalled();
+    resolveFetch([
+      profileEvent({
+        content: JSON.stringify({ name: "古い名前", about: "自己紹介" }),
+      }),
+    ]);
+    await saving;
+    expect(signTemplateMock).toHaveBeenCalledTimes(1);
+    expect(publishEventMock).toHaveBeenCalledTimes(1);
+  });
+
   it("公開に失敗したら throw する", async () => {
-    fetchProfileEventsMock.mockResolvedValue([]);
+    fetchProfileEventsForSaveMock.mockResolvedValue([]);
     publishEventMock.mockRejectedValue(new Error("publish failed"));
     await expect(saveDisplayName(PK_A, "太郎")).rejects.toThrow("publish failed");
   });
