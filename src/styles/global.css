@@ -79,3 +79,66 @@ body {
   color: var(--ink-soft);
   margin: 4px 10px 10px;
 }
+
+/* 場所ページ（実ゲージ＋その場所の写真）。React 島（PlaceDetail）が描くため、
+   フィードと同じく地の意匠はここに置く。カードとバーの色はトップの場所カードに合わせる。 */
+.place-gauge {
+  margin: 0 16px 12px;
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.place-gauge-head {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 15px;
+}
+.place-bar {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--gauge-bg);
+  overflow: hidden;
+  margin-top: 10px;
+}
+.place-bar i {
+  display: block;
+  height: 100%;
+  background: var(--gauge);
+  border-radius: 5px;
+}
+.place-facets {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 14px;
+  font-size: 14px;
+}
+.place-facets li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-soft);
+}
+.place-facets li.is-filled {
+  color: var(--ink);
+}
+.place-facet-mark {
+  flex: none;
+  width: 1em;
+  text-align: center;
+  font-weight: 700;
+}
+.place-facets li.is-filled .place-facet-mark {
+  color: var(--gauge);
+}
+.place-section-title {
+  font-family: var(--serif);
+  font-size: 19px;
+  color: #4a3624;
+  margin: 22px 16px 10px;
+}

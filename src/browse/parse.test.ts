@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { NostrEvent } from "../nostr/types.ts";
+import { computeGauge, type PlaceDefinition } from "../state/gauge.ts";
 import {
   extractContentImageUrls,
   extractImageUrls,
   extractImetaImageUrls,
+  firstTagValue,
   formatDateTime,
+  parsePhotoMeta,
   parsePhotoPost,
   shortPubkey,
 } from "./parse.ts";
@@ -165,5 +168,134 @@ describe("parsePhotoPost", () => {
   it("本文が画像 URL だけなら caption は空文字", () => {
     const post = parsePhotoPost(event({ content: "https://example.com/only.jpg" }));
     expect(post?.caption).toBe("");
+  });
+});
+
+describe("firstTagValue", () => {
+  it("指定名タグの値を取り出す", () => {
+    const e = event({
+      tags: [
+        ["t", "maboroshi-photo-museum"],
+        ["place", "daiei-kanazawa"],
+      ],
+    });
+    expect(firstTagValue(e, "place")).toBe("daiei-kanazawa");
+  });
+
+  it("タグが無ければ null", () => {
+    expect(firstTagValue(event({ tags: [["t", "x"]] }), "place")).toBeNull();
+  });
+
+  it("値を持たないタグは null（例外にならない）", () => {
+    expect(firstTagValue(event({ tags: [["place"]] }), "place")).toBeNull();
+  });
+
+  it("値が空文字なら null", () => {
+    expect(firstTagValue(event({ tags: [["place", ""]] }), "place")).toBeNull();
+  });
+
+  it("同名タグが複数あれば最初のものを正とする", () => {
+    const e = event({
+      tags: [
+        ["place", "first"],
+        ["place", "second"],
+      ],
+    });
+    expect(firstTagValue(e, "place")).toBe("first");
+  });
+
+  it("最初の同名タグの値が空なら、後続に値があっても null", () => {
+    const e = event({
+      tags: [
+        ["place", ""],
+        ["place", "second"],
+      ],
+    });
+    expect(firstTagValue(e, "place")).toBeNull();
+  });
+});
+
+describe("parsePhotoMeta", () => {
+  it("place / face タグから PhotoMeta を作る", () => {
+    const meta = parsePhotoMeta(
+      event({
+        id: "id-9",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "daiei-kanazawa"],
+          ["face", "north"],
+        ],
+      }),
+    );
+    expect(meta).toEqual({ id: "id-9", placeId: "daiei-kanazawa", facetId: "north" });
+  });
+
+  it("place タグが無ければ null（場所に属さない投稿）", () => {
+    expect(parsePhotoMeta(event({ tags: [["face", "north"]] }))).toBeNull();
+    expect(parsePhotoMeta(event({ tags: [] }))).toBeNull();
+  });
+
+  it("place タグの値が空なら null", () => {
+    expect(parsePhotoMeta(event({ tags: [["place", ""]] }))).toBeNull();
+  });
+
+  it("face タグが無ければ facetId は空文字（写真として数えるがゲージには数えない）", () => {
+    const meta = parsePhotoMeta(event({ tags: [["place", "daiei-kanazawa"]] }));
+    expect(meta).toEqual({ id: "event-id", placeId: "daiei-kanazawa", facetId: "" });
+  });
+
+  it("定義外の面IDでもそのまま返す（数えない判定は computeGauge の責務）", () => {
+    const meta = parsePhotoMeta(
+      event({
+        tags: [
+          ["place", "daiei-kanazawa"],
+          ["face", "roof"],
+        ],
+      }),
+    );
+    expect(meta?.facetId).toBe("roof");
+  });
+
+  it("ゲージとの組み合わせ: face 無し・定義外の面は充足に数えず、定義内の面だけが埋まる", () => {
+    const definition: PlaceDefinition = {
+      id: "daiei-kanazawa",
+      name: "金沢・ダイエー跡",
+      facets: [
+        { id: "north", label: "北面" },
+        { id: "south", label: "南面" },
+      ],
+    };
+    const events = [
+      event({ id: "a", tags: [["place", "daiei-kanazawa"]] }),
+      event({
+        id: "b",
+        tags: [
+          ["place", "daiei-kanazawa"],
+          ["face", "roof"],
+        ],
+      }),
+      event({
+        id: "c",
+        tags: [
+          ["place", "daiei-kanazawa"],
+          ["face", "north"],
+        ],
+      }),
+      event({
+        id: "d",
+        tags: [
+          ["place", "saigawa-pool"],
+          ["face", "south"],
+        ],
+      }),
+    ];
+    const metas = events
+      .map((e) => parsePhotoMeta(e))
+      .filter((m) => m !== null)
+      .filter((m) => m.placeId === definition.id);
+    const gauge = computeGauge(definition, metas);
+    expect(gauge.filledFacetIds).toEqual(["north"]);
+    expect(gauge.remainingFacetIds).toEqual(["south"]);
+    expect(gauge.percent).toBe(50);
   });
 });

@@ -1,0 +1,96 @@
+// loadPlacePosts の絞り込みを検証する。取得層（nostr/client）はモックし、
+// place タグの一致・写真の有無での選別だけを見る。
+const { fetchTaggedEventsMock } = vi.hoisted(() => ({
+  fetchTaggedEventsMock: vi.fn(),
+}));
+
+vi.mock("../nostr/client.ts", () => ({
+  fetchTaggedEvents: fetchTaggedEventsMock,
+}));
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { NostrEvent } from "../nostr/types.ts";
+import { loadPlacePosts } from "./place-feed.ts";
+
+const PUBKEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+function event(overrides: Partial<NostrEvent> = {}): NostrEvent {
+  return {
+    id: "event-id",
+    pubkey: PUBKEY,
+    created_at: 1766625000,
+    kind: 1,
+    tags: [["t", "maboroshi-photo-museum"]],
+    content: "https://example.com/a.jpg",
+    sig: "sig",
+    ...overrides,
+  };
+}
+
+describe("loadPlacePosts", () => {
+  beforeEach(() => {
+    fetchTaggedEventsMock.mockReset();
+  });
+
+  it("place タグが一致する写真投稿だけを posts / metas の組で返す", async () => {
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: "hit",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "daiei-kanazawa"],
+          ["face", "north"],
+        ],
+      }),
+      event({
+        id: "other-place",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "saigawa-pool"],
+          ["face", "north"],
+        ],
+      }),
+      event({ id: "no-place", tags: [["t", "maboroshi-photo-museum"]] }),
+    ]);
+    const { posts, metas } = await loadPlacePosts("daiei-kanazawa");
+    expect(posts.map((p) => p.id)).toEqual(["hit"]);
+    expect(metas).toEqual([{ id: "hit", placeId: "daiei-kanazawa", facetId: "north" }]);
+  });
+
+  it("face タグの無い投稿も写真として数える（metas の facetId は空文字）", async () => {
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: "no-face",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "daiei-kanazawa"],
+        ],
+      }),
+    ]);
+    const { posts, metas } = await loadPlacePosts("daiei-kanazawa");
+    expect(posts.map((p) => p.id)).toEqual(["no-face"]);
+    expect(metas).toEqual([{ id: "no-face", placeId: "daiei-kanazawa", facetId: "" }]);
+  });
+
+  it("写真の無い投稿は posts / metas のどちらにも入れない（ゲージは写真で測る）", async () => {
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: "text-only",
+        content: "写真のない投稿",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "daiei-kanazawa"],
+          ["face", "north"],
+        ],
+      }),
+    ]);
+    const { posts, metas } = await loadPlacePosts("daiei-kanazawa");
+    expect(posts).toEqual([]);
+    expect(metas).toEqual([]);
+  });
+
+  it("取得失敗はそのまま throw する", async () => {
+    fetchTaggedEventsMock.mockRejectedValue(new Error("no relay reachable"));
+    await expect(loadPlacePosts("daiei-kanazawa")).rejects.toThrow("no relay reachable");
+  });
+});
