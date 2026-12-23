@@ -4,8 +4,9 @@ import { publishEvent } from "../nostr/client.ts";
 import { hasStoredKey } from "../nostr/keys.ts";
 import { uploadImage } from "../nostr/upload.ts";
 import type { NostrEvent } from "../nostr/types.ts";
+import { probeImageFile } from "./apply-face-mask.ts";
 import PostComposer from "./PostComposer.tsx";
-import { preprocessImage } from "./preprocess.ts";
+import { preprocessImage, type PreprocessOptions } from "./preprocess.ts";
 
 vi.mock("../nostr/client.ts", () => ({
   publishEvent: vi.fn(async () => {}),
@@ -20,10 +21,14 @@ vi.mock("../nostr/upload.ts", () => ({
 }));
 
 // 前処理フックは Canvas 適用を含むため、ここでは差し替える:
-// fadeRecovery 指定時は「補正済み」を模した別ファイルを返す。補正そのものの
-// 正しさは revive/fade-recovery.test.ts と post/preprocess.test.ts の責務。
+// fadeRecovery 指定時は「補正済み」、faceMaskRects 指定時は「マスク済み」を
+// 模した別ファイルを返す。処理そのものの正しさは revive/*.test.ts と
+// post/preprocess.test.ts の責務。
 vi.mock("./preprocess.ts", () => ({
-  preprocessImage: vi.fn(async (file: File, options?: { fadeRecovery?: boolean }) => {
+  preprocessImage: vi.fn(async (file: File, options?: PreprocessOptions) => {
+    if (options?.faceMaskRects !== undefined && options.faceMaskRects.length > 0) {
+      return new File([await file.arrayBuffer()], "masked.jpg", { type: "image/jpeg" });
+    }
     if (options?.fadeRecovery === true) {
       return new File([await file.arrayBuffer()], "recovered.jpg", { type: "image/jpeg" });
     }
@@ -31,14 +36,30 @@ vi.mock("./preprocess.ts", () => ({
   }),
 }));
 
+// 顔検出の probe も Canvas 適用を含むため差し替える。既定は
+// 「検出は使えるが顔は無い」。検出そのものの正しさは
+// post/detect-faces.test.ts の責務。
+vi.mock("./apply-face-mask.ts", () => ({
+  probeImageFile: vi.fn(async () => ({ width: 100, height: 80, faces: [] })),
+  applyFaceMaskToFile: vi.fn(async (file: File) => file),
+}));
+
 const publishMock = vi.mocked(publishEvent);
 const uploadMock = vi.mocked(uploadImage);
 const preprocessMock = vi.mocked(preprocessImage);
+const probeMock = vi.mocked(probeImageFile);
 
 function storeDummyKey() {
   // 値はダミー（0x01..0x20 の hex）。署名の検証は keys.test.ts の責務。
   const hex = Array.from({ length: 32 }, (_, i) => (i + 1).toString(16).padStart(2, "0")).join("");
   window.localStorage.setItem("maboroshi:sk", hex);
+}
+
+/** 顔検出（probe）の完了を待つ（状態表示が検出中の文面から内訳に切り替わるまで）。 */
+async function waitForDetectionDone() {
+  expect(
+    await screen.findByText(/自動検出 \d+件（有効 \d+件）・手動 \d+件（有効 \d+件）/),
+  ).toBeInTheDocument();
 }
 
 describe("PostComposer", () => {
@@ -48,6 +69,8 @@ describe("PostComposer", () => {
     publishMock.mockClear();
     uploadMock.mockClear();
     preprocessMock.mockClear();
+    probeMock.mockClear();
+    probeMock.mockResolvedValue({ width: 100, height: 80, faces: [] });
     URL.createObjectURL = vi.fn(() => "blob:preview");
     URL.revokeObjectURL = vi.fn(() => {});
   });
@@ -97,6 +120,7 @@ describe("PostComposer", () => {
       target: { files: [file] },
     });
     fireEvent.change(screen.getByLabelText(/一言/), { target: { value: "閉店の年" } });
+    await waitForDetectionDone();
     fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
 
     await waitFor(() => {
@@ -148,6 +172,7 @@ describe("PostComposer", () => {
     fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
       target: { files: [file] },
     });
+    await waitForDetectionDone();
     fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
 
     await waitFor(() => {
@@ -211,6 +236,7 @@ describe("PostComposer", () => {
     fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
       target: { files: [file] },
     });
+    await waitForDetectionDone();
     const submit = screen.getByRole("button", { name: "投稿する" });
     fireEvent.click(submit);
     fireEvent.click(submit);
@@ -284,15 +310,268 @@ describe("PostComposer", () => {
       expect(await screen.findByAltText("選択した写真 2（退色復活の補正後）")).toBeInTheDocument();
     } finally {
       // モック工場の既定実装に戻す（後続テストへの影響防止）。
-      preprocessMock.mockImplementation(
-        async (file: File, options?: { fadeRecovery?: boolean }) => {
-          if (options?.fadeRecovery === true) {
-            return new File([await file.arrayBuffer()], "recovered.jpg", { type: "image/jpeg" });
-          }
-          return file;
-        },
-      );
+      preprocessMock.mockImplementation(async (file: File, options?: PreprocessOptions) => {
+        if (options?.faceMaskRects !== undefined && options.faceMaskRects.length > 0) {
+          return new File([await file.arrayBuffer()], "masked.jpg", { type: "image/jpeg" });
+        }
+        if (options?.fadeRecovery === true) {
+          return new File([await file.arrayBuffer()], "recovered.jpg", { type: "image/jpeg" });
+        }
+        return file;
+      });
     }
+  });
+
+  it("検出された顔は枠と状態表示（検出数）が出て、最初はマスク有効", async () => {
+    storeDummyKey();
+    probeMock.mockResolvedValue({
+      width: 100,
+      height: 80,
+      faces: [{ x: 10, y: 8, width: 20, height: 25 }],
+    });
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+
+    expect(await screen.findByText(/自動検出 1件（有効 1件）・手動 0件（有効 0件）/)).toBeInTheDocument();
+    expect(screen.getByText(/顔マスク: 有効（1件をマスク）/)).toBeInTheDocument();
+    expect(screen.getByLabelText("写真 1 の顔マスク")).toBeChecked();
+    expect(screen.getByLabelText("自動検出の顔 1 のマスク")).toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "自動検出の顔 1 のマスクを外す" }),
+    ).toBeInTheDocument();
+  });
+
+  it("投稿すると検出された顔の矩形でマスクが焼き込まれてアップロードされる", async () => {
+    storeDummyKey();
+    const rect = { x: 10, y: 8, width: 20, height: 25 };
+    probeMock.mockResolvedValue({ width: 100, height: 80, faces: [rect] });
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+    expect(await screen.findByText(/自動検出 1件（有効 1件）・手動 0件（有効 0件）/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+
+    // 投稿経路で前処理フックに有効な矩形が必ず渡り、マスク済みが送られる。
+    const maskCall = preprocessMock.mock.calls.find(
+      ([, options]) => options?.faceMaskRects !== undefined && options.faceMaskRects.length > 0,
+    );
+    expect(maskCall).toBeDefined();
+    expect(maskCall?.[1]?.faceMaskRects).toEqual([rect]);
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    expect((uploadMock.mock.calls[0]?.[0] as File).name).toBe("masked.jpg");
+  });
+
+  it("検出された顔のマスクを外すと、その写真はマスク無しでアップロードされる", async () => {
+    storeDummyKey();
+    probeMock.mockResolvedValue({
+      width: 100,
+      height: 80,
+      faces: [{ x: 10, y: 8, width: 20, height: 25 }],
+    });
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+    expect(await screen.findByText(/自動検出 1件（有効 1件）・手動 0件（有効 0件）/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("自動検出の顔 1 のマスク"));
+    expect(screen.getByText(/顔マスク: 有効（0件をマスク）/)).toBeInTheDocument();
+    // 内訳も「有効 0件」と出て、検出件数だけを見て効いているとは読めない。
+    expect(
+      screen.getByText(/自動検出 1件（有効 0件）・手動 0件（有効 0件）/),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    expect(
+      preprocessMock.mock.calls.some(
+        ([, options]) => options?.faceMaskRects !== undefined && options.faceMaskRects.length > 0,
+      ),
+    ).toBe(false);
+    // 退色復活は効いたまま（補正済みが送られる）。
+    expect((uploadMock.mock.calls[0]?.[0] as File).name).toBe("recovered.jpg");
+  });
+
+  it("顔マスクのマスタを OFF にすると、枠があってもマスク無しでアップロードされる", async () => {
+    storeDummyKey();
+    probeMock.mockResolvedValue({
+      width: 100,
+      height: 80,
+      faces: [{ x: 10, y: 8, width: 20, height: 25 }],
+    });
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+    expect(await screen.findByText(/自動検出 1件（有効 1件）・手動 0件（有効 0件）/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("写真 1 の顔マスク"));
+    expect(screen.getByText(/顔マスク: 無効/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    expect(
+      preprocessMock.mock.calls.some(
+        ([, options]) => options?.faceMaskRects !== undefined && options.faceMaskRects.length > 0,
+      ),
+    ).toBe(false);
+    expect((uploadMock.mock.calls[0]?.[0] as File).name).toBe("recovered.jpg");
+  });
+
+  /** マスク確認用プレビューの表示矩形を固定する（happy-dom は実寸を持たない）。 */
+  function stubStageRect(img: HTMLElement) {
+    img.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 200,
+        height: 160,
+        right: 200,
+        bottom: 160,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+  }
+
+  it("自動検出が使えない環境ではその旨が出て、タップで手動の枠を足して消せる", async () => {
+    storeDummyKey();
+    probeMock.mockResolvedValue({ width: 100, height: 80, faces: null });
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+
+    expect(
+      await screen.findByText(/自動検出はこのブラウザで使えません/),
+    ).toBeInTheDocument();
+
+    const stage = screen.getByAltText("選択した写真 1（顔マスクの確認）");
+    stubStageRect(stage);
+    // 中心（割合 0.5, 0.5）をタップ → 100x80 の画像で 22x28 の枠が中心に足される。
+    fireEvent.click(stage, { clientX: 100, clientY: 80 });
+
+    expect(await screen.findByText(/手動 1件/)).toBeInTheDocument();
+    expect(screen.getByLabelText("手動のマスク 1 のマスク")).toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "手動のマスク 1 を削除" }));
+    expect(screen.queryByLabelText("手動のマスク 1 のマスク")).not.toBeInTheDocument();
+    expect(screen.getByText(/手動 0件/)).toBeInTheDocument();
+  });
+
+  it("手動で足した枠も投稿時に焼き込まれる", async () => {
+    storeDummyKey();
+    probeMock.mockResolvedValue({ width: 100, height: 80, faces: null });
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+    expect(
+      await screen.findByText(/自動検出はこのブラウザで使えません/),
+    ).toBeInTheDocument();
+
+    const stage = screen.getByAltText("選択した写真 1（顔マスクの確認）");
+    stubStageRect(stage);
+    fireEvent.click(stage, { clientX: 100, clientY: 80 });
+    expect(await screen.findByText(/手動 1件/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    const maskCall = preprocessMock.mock.calls.find(
+      ([, options]) => options?.faceMaskRects !== undefined && options.faceMaskRects.length > 0,
+    );
+    expect(maskCall?.[1]?.faceMaskRects).toEqual([{ x: 39, y: 26, width: 22, height: 28 }]);
+    expect((uploadMock.mock.calls[0]?.[0] as File).name).toBe("masked.jpg");
+  });
+
+  it("顔の検出が終わっていない間は投稿できず、終われば投稿できる", async () => {
+    storeDummyKey();
+    // probe が終わらない状態を模す（解決はテスト側で制御する）。
+    let resolveProbe: ((probe: { width: number; height: number; faces: [] }) => void) | undefined;
+    probeMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveProbe = resolve;
+        }),
+    );
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+
+    // 検出中はその旨と投稿できない案内が出て、ボタンは無効。
+    expect(await screen.findByText(/顔を検出しています…/)).toBeInTheDocument();
+    expect(screen.getByText("顔の検出が終わるまで投稿できません。")).toBeInTheDocument();
+    const submit = screen.getByRole("button", { name: "投稿する" });
+    expect(submit).toBeDisabled();
+    // 無効なボタンを押しても投稿処理は進まない。
+    fireEvent.click(submit);
+    expect(uploadMock).not.toHaveBeenCalled();
+    expect(publishMock).not.toHaveBeenCalled();
+
+    // 検出が終われば案内が消えてボタンが有効になり、投稿できる。
+    resolveProbe?.({ width: 100, height: 80, faces: [] });
+    await waitForDetectionDone();
+    expect(screen.queryByText("顔の検出が終わるまで投稿できません。")).not.toBeInTheDocument();
+    expect(submit).not.toBeDisabled();
+    fireEvent.click(submit);
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    expect(publishMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("顔検出（probe）が失敗しても、手動追加の案内が出て投稿ボタンは有効で投稿が完了する", async () => {
+    storeDummyKey();
+    probeMock.mockRejectedValueOnce(new Error("検出に失敗"));
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+
+    // detectState が failed になり、検出失敗と手動でマスクを足せる旨の案内が出る。
+    expect(await screen.findByText(/顔の検出に失敗しました/)).toBeInTheDocument();
+    expect(screen.getByText(/手動でマスクを足せます/)).toBeInTheDocument();
+    expect(screen.queryByText("顔の検出が終わるまで投稿できません。")).not.toBeInTheDocument();
+
+    // 検出失敗では投稿は止まらず、ボタンは有効なまま投稿が完了する。
+    const submit = screen.getByRole("button", { name: "投稿する" });
+    expect(submit).not.toBeDisabled();
+    fireEvent.click(submit);
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    expect(publishMock).toHaveBeenCalledTimes(1);
   });
 
   it("publish に失敗したらエラーを出し、フォームは残る", async () => {
@@ -304,6 +583,7 @@ describe("PostComposer", () => {
     fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
       target: { files: [file] },
     });
+    await waitForDetectionDone();
     fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
 
     await waitFor(() => {

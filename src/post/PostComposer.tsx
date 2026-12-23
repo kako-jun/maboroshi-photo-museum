@@ -10,6 +10,15 @@
 // 選択直後に前処理フックで補正後プレビューを作って補正前と並べて見せる。
 // 投稿時は補正済みのファイルがあればそれを使い、無ければ前処理フックに
 // かけ直す。トグル OFF の写真は元のファイルのまま送る。
+//
+// 顔マスク（スライス8）: 写真ごとに「顔マスク」（既定 ON）を持ち、選択直後に
+// ブラウザの FaceDetector で顔を検出して（apply-face-mask.ts の probe）
+// 枠をプレビュー上に出す。検出された枠は最初は全てマスク有効で、利用者は
+// 枠ごとに外せる。検出が使えない環境では、写真をタップして手動の枠を
+// 足せる。投稿時は有効な枠を前処理フック（preprocess.ts）へ渡し、
+// 「退色復活 → 顔マスク」の順で焼き込んだ画像をアップロードする。
+// 検出が終わっていない写真がある間は投稿できない（検出結果を見る前に
+// マスク無しで公開してしまう事故を防ぐため。ボタン無効化と送信ガードの両方）。
 
 import { useEffect, useRef, useState } from "react";
 import { shortPubkey } from "../browse/parse.ts";
@@ -28,7 +37,20 @@ import {
   signTemplate,
 } from "../nostr/keys.ts";
 import { uploadImage } from "../nostr/upload.ts";
+import type { FaceRect } from "../revive/face-mask.ts";
+import { clipRectToImage } from "../revive/face-mask.ts";
+import { probeImageFile } from "./apply-face-mask.ts";
 import { preprocessImage } from "./preprocess.ts";
+
+/** 顔マスクの枠1件。矩形は処理後画像（長辺上限に縮小後）の座標系。 */
+interface MaskBox {
+  id: number;
+  rect: FaceRect;
+  /** 自動検出で得た枠か、利用者がタップで足した枠か。 */
+  source: "detected" | "manual";
+  /** マスクを効かせるか。検出された枠は最初は全て true。 */
+  enabled: boolean;
+}
 
 interface SelectedPhoto {
   file: File;
@@ -40,6 +62,14 @@ interface SelectedPhoto {
   revivedUrl: string | null;
   /** プレビュー生成に失敗したか。失敗時は控えめな表示を出し、自動では再試行しない。 */
   reviveFailed: boolean;
+  /** 顔マスクのマスタートグル（既定 ON）。OFF の写真は枠があってもマスクしない。 */
+  mask: boolean;
+  /** 顔マスクの枠（検出＋手動）。 */
+  maskBoxes: MaskBox[];
+  /** 処理後画像の寸法（枠の座標系）。probe が終わるまで null。 */
+  maskSize: { width: number; height: number } | null;
+  /** 顔検出の進み具合。unavailable は FaceDetector が使えない環境。 */
+  detectState: "running" | "done" | "unavailable" | "failed";
 }
 
 type Phase =
@@ -71,6 +101,41 @@ function useNip07Available(): boolean {
   return available;
 }
 
+/** 枠の表示名（「自動検出の顔 1」「手動のマスク 2」）。同種の中で数える。 */
+function boxLabel(photo: SelectedPhoto, box: MaskBox): string {
+  const sameSource = photo.maskBoxes.filter((b) => b.source === box.source);
+  const ordinal = sameSource.findIndex((b) => b.id === box.id) + 1;
+  return box.source === "detected" ? `自動検出の顔 ${ordinal}` : `手動のマスク ${ordinal}`;
+}
+
+/**
+ * 顔マスクの状態表示（有効/無効と、検出・手動それぞれの件数と有効な件数）。
+ * 内訳は「全件数（有効な件数）」の形で出し、枠を全部外した状態でも
+ * 検出件数だけを見て「マスクが効いている」と誤読されないようにする。
+ */
+function maskStatusText(photo: SelectedPhoto): string {
+  const detected = photo.maskBoxes.filter((b) => b.source === "detected");
+  const manual = photo.maskBoxes.filter((b) => b.source === "manual");
+  const detectedEnabled = detected.filter((b) => b.enabled).length;
+  const manualEnabled = manual.filter((b) => b.enabled).length;
+  const enabled = detectedEnabled + manualEnabled;
+  const head = photo.mask ? `顔マスク: 有効（${enabled}件をマスク）` : "顔マスク: 無効";
+  if (photo.detectState === "running") return `${head}／顔を検出しています…`;
+  return `${head}／自動検出 ${detected.length}件（有効 ${detectedEnabled}件）・手動 ${manual.length}件（有効 ${manualEnabled}件）`;
+}
+
+/** プレビュー上の枠の位置（処理後寸法に対する割合）。 */
+function boxStyle(photo: SelectedPhoto, box: MaskBox): React.CSSProperties | undefined {
+  if (photo.maskSize === null) return undefined;
+  const { width, height } = photo.maskSize;
+  return {
+    left: `${(box.rect.x / width) * 100}%`,
+    top: `${(box.rect.y / height) * 100}%`,
+    width: `${(box.rect.width / width) * 100}%`,
+    height: `${(box.rect.height / height) * 100}%`,
+  };
+}
+
 /** 場所ページの ?place= から初期選択を決める。定義に無い ID は先頭の場所に落とす。 */
 function initialPlaceId(): string {
   const fallback = PLACES[0]?.id ?? "";
@@ -96,6 +161,9 @@ export default function PostComposer() {
   // たびに effect が回り直すため、state だけでは同じ写真の全画素処理が二重に
   // 走りうる。生成中のキーを ref で持ち、走行中は二度目を弾く。
   const previewProcessingRef = useRef<Set<string>>(new Set());
+  // 顔検出（probe）の実行中ガードと、枠 ID の採番。
+  const probeProcessingRef = useRef<Set<string>>(new Set());
+  const maskBoxIdRef = useRef(1);
   // アンマウント検出。生成中の処理は effect の回り直しでは打ち切らない
   // （打ち切ると、ガードで再実行もされずプレビューが永遠に来なくなる）ため、
   // 破棄判定は「写真が消えたか」と「アンマウントしたか」だけで行う。
@@ -104,6 +172,10 @@ export default function PostComposer() {
 
   const place = findPlace(placeId);
   const working = phase.status === "working";
+  // 顔検出（probe）が終わっていない写真が1件でもある間は投稿させない。
+  // 検出結果を見る前に送信すると、顔マスク既定 ON の前提が崩れて
+  // マスク無しで公開されてしまうため。
+  const detecting = photos.some((p) => p.detectState === "running");
 
   // 投稿に使う公開鍵の控え表示（短縮形）。鍵の用意ができたら読み直す。
   useEffect(() => {
@@ -184,6 +256,57 @@ export default function PostComposer() {
     }
   }, [photos]);
 
+  // 顔検出（probe）。写真ごとに1回だけ、デコード＋縮小した画像で検出し、
+  // 処理後寸法と検出枠を控える。矩形の座標系は、退色復活の有無によらず
+  // 「長辺上限に縮小した元画像」と一致する（退色復活も顔マスクも同じ
+  // 縮小規則を使うため）。検出に失敗しても投稿は止めず、手動追加で
+  // 受けられるよう detectState に残すだけにする。
+  useEffect(() => {
+    for (const photo of photos) {
+      if (photo.detectState !== "running") continue;
+      const key = photo.previewUrl;
+      if (probeProcessingRef.current.has(key)) continue;
+      probeProcessingRef.current.add(key);
+      const target = photo;
+      probeImageFile(target.file)
+        .then((probe) => {
+          if (!mountedRef.current) return;
+          const detected: MaskBox[] = (probe.faces ?? []).map((rect) => ({
+            id: maskBoxIdRef.current++,
+            rect,
+            source: "detected" as const,
+            enabled: true,
+          }));
+          setPhotos((prev) =>
+            prev.map((p) => {
+              if (p.previewUrl !== target.previewUrl) return p;
+              return {
+                ...p,
+                maskSize: { width: probe.width, height: probe.height },
+                // probe 中に手動で足された枠は残し、検出枠と差し替える。
+                maskBoxes: [
+                  ...p.maskBoxes.filter((b) => b.source === "manual"),
+                  ...detected,
+                ],
+                detectState: probe.faces === null ? "unavailable" : "done",
+              };
+            }),
+          );
+        })
+        .catch(() => {
+          if (!mountedRef.current) return;
+          setPhotos((prev) =>
+            prev.map((p) =>
+              p.previewUrl === target.previewUrl ? { ...p, detectState: "failed" } : p,
+            ),
+          );
+        })
+        .finally(() => {
+          probeProcessingRef.current.delete(key);
+        });
+    }
+  }, [photos]);
+
   function handlePlaceChange(next: string) {
     setPlaceId(next);
     setFacetId("");
@@ -199,6 +322,10 @@ export default function PostComposer() {
       revivedFile: null,
       revivedUrl: null,
       reviveFailed: false,
+      mask: true,
+      maskBoxes: [],
+      maskSize: null,
+      detectState: "running",
     }));
     if (added.length > 0) {
       setPhotos((prev) => [...prev, ...added]);
@@ -224,8 +351,78 @@ export default function PostComposer() {
     );
   }
 
+  function handleToggleMask(index: number) {
+    setPhotos((prev) => prev.map((p, i) => (i === index ? { ...p, mask: !p.mask } : p)));
+  }
+
+  function handleToggleMaskBox(index: number, boxId: number) {
+    setPhotos((prev) =>
+      prev.map((p, i) =>
+        i === index
+          ? {
+              ...p,
+              maskBoxes: p.maskBoxes.map((b) =>
+                b.id === boxId ? { ...b, enabled: !b.enabled } : b,
+              ),
+            }
+          : p,
+      ),
+    );
+  }
+
+  function handleRemoveMaskBox(index: number, boxId: number) {
+    setPhotos((prev) =>
+      prev.map((p, i) =>
+        i === index ? { ...p, maskBoxes: p.maskBoxes.filter((b) => b.id !== boxId) } : p,
+      ),
+    );
+  }
+
+  /**
+   * マスク確認用プレビューのタップで、その位置に手動の枠を足す。
+   * タップ位置は表示上の割合から処理後画像の座標へ換算し、顔らしい
+   * 大きさ（幅は画像幅の約22%、縦長）の枠を中心に置く。足したら
+   * マスタも ON にする（足した枠がそのまま効くように）。
+   */
+  function handleAddManualBox(index: number, event: React.MouseEvent<HTMLImageElement>) {
+    const photo = photos[index];
+    if (photo === undefined || photo.maskSize === null) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    if (bounds.width === 0 || bounds.height === 0) return;
+    const fx = (event.clientX - bounds.left) / bounds.width;
+    const fy = (event.clientY - bounds.top) / bounds.height;
+    const { width: imageWidth, height: imageHeight } = photo.maskSize;
+    const width = Math.max(8, Math.round(imageWidth * 0.22));
+    const height = Math.round(width * 1.25);
+    const rect = clipRectToImage(
+      {
+        x: Math.round(fx * imageWidth - width / 2),
+        y: Math.round(fy * imageHeight - height / 2),
+        width,
+        height,
+      },
+      imageWidth,
+      imageHeight,
+    );
+    if (rect === null) return;
+    const box: MaskBox = {
+      id: maskBoxIdRef.current++,
+      rect,
+      source: "manual",
+      enabled: true,
+    };
+    setPhotos((prev) =>
+      prev.map((p, i) =>
+        i === index ? { ...p, mask: true, maskBoxes: [...p.maskBoxes, box] } : p,
+      ),
+    );
+  }
+
   async function handleSubmit() {
     if (place === undefined || photos.length === 0 || working || submittingRef.current) return;
+    // 顔検出が終わっていない写真がある間は送信しない（ボタンの無効化と
+    // 同じ条件のガード。検出結果を見ずにマスク無しで公開させない）。
+    if (photos.some((p) => p.detectState === "running")) return;
     submittingRef.current = true;
     try {
       const images: PostImage[] = [];
@@ -234,9 +431,18 @@ export default function PostComposer() {
         setPhase({ status: "working", label: `写真を送っています（${i + 1}／${photos.length}枚）…` });
         // 退色復活 ON: 補正済みがあればそれを、無ければ（プレビュー生成に
         // 失敗していた場合）ここでかけ直す。OFF: 元のまま送る。
-        const processed = photo.revive
+        let processed = photo.revive
           ? (photo.revivedFile ?? (await preprocessImage(photo.file, { fadeRecovery: true })))
           : photo.file;
+        // 顔マスク: マスタ ON で有効な枠があれば、前処理フックを通して
+        // 「退色復活 → 顔マスク」の順で焼き込んでから送る。枠が1つも
+        // 有効でない写真はマスク無しで送る（利用者が個別に外した場合）。
+        const enabledRects = photo.mask
+          ? photo.maskBoxes.filter((b) => b.enabled).map((b) => b.rect)
+          : [];
+        if (enabledRects.length > 0) {
+          processed = await preprocessImage(processed, { faceMaskRects: enabledRects });
+        }
         const uploaded = await uploadImage(processed);
         images.push({ url: uploaded.url, mime: uploaded.mime === "" ? undefined : uploaded.mime });
       }
@@ -366,6 +572,10 @@ export default function PostComposer() {
             退色復活は、色あせた写真の色かぶりを取り除き、元の色味を取り戻す処理です。
             AI が新しい色を足すものではありません。写真ごとに切れます。
           </p>
+          <p className="post-note">
+            顔マスクは、写っている人の顔にモザイクをかける処理です（既定で有効）。
+            検出された顔は最初からマスクされ、同意のある顔などは枠ごとに外せます。
+          </p>
           <div className="post-photos">
             {photos.map((photo, index) => (
               <div className="post-photo" key={photo.previewUrl}>
@@ -413,6 +623,80 @@ export default function PostComposer() {
                   />
                   退色復活
                 </label>
+                <div className="post-mask">
+                  <label className="post-revive-toggle">
+                    <input
+                      type="checkbox"
+                      checked={photo.mask}
+                      onChange={() => handleToggleMask(index)}
+                      disabled={working}
+                      aria-label={`写真 ${index + 1} の顔マスク`}
+                    />
+                    顔マスク
+                  </label>
+                  <p className="post-note">{maskStatusText(photo)}</p>
+                  {photo.detectState === "unavailable" && (
+                    <p className="post-note">
+                      自動検出はこのブラウザで使えません。下の写真をタップして、手動でマスクを足せます。
+                    </p>
+                  )}
+                  {photo.detectState === "failed" && (
+                    <p className="post-note">
+                      顔の検出に失敗しました。下の写真をタップして、手動でマスクを足せます。
+                    </p>
+                  )}
+                  <div className="post-mask-stage">
+                    <img
+                      src={photo.previewUrl}
+                      alt={`選択した写真 ${index + 1}（顔マスクの確認）`}
+                      onClick={(e) => handleAddManualBox(index, e)}
+                    />
+                    {photo.maskSize !== null &&
+                      photo.maskBoxes.map((box) => (
+                        <button
+                          type="button"
+                          key={box.id}
+                          className={`post-mask-box${box.enabled && photo.mask ? " is-on" : ""}`}
+                          style={boxStyle(photo, box)}
+                          aria-label={`${boxLabel(photo, box)} のマスクを${box.enabled ? "外す" : "付ける"}`}
+                          onClick={() => handleToggleMaskBox(index, box.id)}
+                          disabled={working}
+                        />
+                      ))}
+                  </div>
+                  <p className="post-note">
+                    写真をタップすると、その場所にマスクを足せます。枠をタップすると、その顔のマスクを付け外しできます。
+                  </p>
+                  {photo.maskBoxes.length > 0 && (
+                    <ul className="post-mask-boxes">
+                      {photo.maskBoxes.map((box) => (
+                        <li key={box.id}>
+                          <label className="post-mask-box-toggle">
+                            <input
+                              type="checkbox"
+                              checked={box.enabled}
+                              onChange={() => handleToggleMaskBox(index, box.id)}
+                              disabled={working}
+                              aria-label={`${boxLabel(photo, box)} のマスク`}
+                            />
+                            {boxLabel(photo, box)}
+                          </label>
+                          {box.source === "manual" && (
+                            <button
+                              type="button"
+                              className="post-mask-box-remove"
+                              onClick={() => handleRemoveMaskBox(index, box.id)}
+                              disabled={working}
+                              aria-label={`${boxLabel(photo, box)} を削除`}
+                            >
+                              削除
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -434,12 +718,13 @@ export default function PostComposer() {
 
       {phase.status === "working" && <p className="post-note">{phase.label}</p>}
       {phase.status === "error" && <p className="post-error">{phase.message}</p>}
+      {detecting && <p className="post-note">顔の検出が終わるまで投稿できません。</p>}
 
       <button
         type="button"
         className="post-submit"
         onClick={handleSubmit}
-        disabled={working || photos.length === 0 || place === undefined}
+        disabled={working || detecting || photos.length === 0 || place === undefined}
       >
         投稿する
       </button>
