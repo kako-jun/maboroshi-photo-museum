@@ -154,7 +154,14 @@ export async function signTemplate(template: EventTemplate): Promise<NostrEvent>
 
 // ---- 秘密鍵の入出力（nsec） -------------------------------------------------
 
-/** 保存済み秘密鍵を nsec（bech32）でエクスポートする。鍵が無ければ生成する。 */
+/**
+ * 保存済み秘密鍵を nsec（bech32）でエクスポートする。鍵が無ければ生成する。
+ * 注意: 鍵が無い状態で呼ぶと getOrCreateSecretKey 経由で新規鍵が生成され、
+ * その際 NIP-07 フラグも解除される（generateAndStoreSecretKey の S2 仕様）。
+ * つまり「フラグあり・拡張未検出」の状態で nsec 控えを表示すると、以後の投稿は
+ * その新規ローカル鍵で行う状態に切り替わる。これは鍵管理 UI 上の明示操作として
+ * 意図した挙動であり、事故ではない（レビュー nit 2026-12-24 の記録）。
+ */
 export function exportNsec(): string {
   return nip19.nsecEncode(getOrCreateSecretKey());
 }
