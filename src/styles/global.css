@@ -307,3 +307,45 @@ body {
   font-size: 14px;
   cursor: pointer;
 }
+
+/* 地図画面（PlaceMap 島）。React 島が描くため、地の意匠はここに置く。
+   タイルは OpenStreetMap 標準のまま（写真と同じく内容には手を入れない）、
+   枠とピンとポップアップで館の空気に寄せる。帰属表示は隠さない。 */
+.map-frame {
+  margin: 0 16px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.map-canvas {
+  height: 62vh;
+  min-height: 340px;
+  background: var(--gauge-bg);
+}
+.map-canvas .leaflet-container {
+  font-family: var(--sans);
+}
+/* divIcon のピン。Leaflet 既定の白い四角い地は消す。 */
+.map-pin {
+  background: none;
+  border: none;
+}
+.map-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: var(--serif);
+}
+.map-popup strong {
+  font-size: 15px;
+  color: var(--ink);
+}
+.map-popup span {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.map-popup a {
+  margin-top: 4px;
+  font-weight: 700;
+  color: var(--vermillion);
+}
