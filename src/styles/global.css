@@ -80,6 +80,15 @@ body {
   margin: 4px 10px 10px;
 }
 
+/* わたしページ（鍵の状態・操作と自分の投稿）。React 島（MyPage）が描くため、
+   鍵まわりは .post-*、投稿カードは .feed-* を共用し、ここには見出しだけ置く。 */
+.me-posts-title {
+  font-family: var(--serif);
+  font-size: 19px;
+  color: #4a3624;
+  margin: 22px 16px 10px;
+}
+
 /* 場所ページ（実ゲージ＋その場所の写真）。React 島（PlaceDetail）が描くため、
    フィードと同じく地の意匠はここに置く。カードとバーの色はトップの場所カードに合わせる。 */
 .place-gauge {

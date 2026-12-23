@@ -1,0 +1,336 @@
+// わたしページ（React 島）。自分の鍵の状態と、自分の投稿を並べる場所。
+//
+// - 鍵の状態（ローカル鍵／NIP-07／未用意／NIP-07 を選んだのに拡張が無い）を
+//   nostr/keys.ts の API で判定し、公開鍵（npub）の表示とコピー、鍵の操作
+//   （nsec 控え・取り込み・NIP-07 切替・新規作成）を出す。鍵まわりの部品は
+//   投稿ページと共有（post/KeySetup.tsx）。
+// - 自分の投稿は browse/own-feed.ts で取得し、写真つきカードで新しい順に並べる。
+//   読み込み中／0件／取得失敗の3状態を持つ。鍵が無い場合は投稿の代わりに
+//   鍵の用意を案内する。
+//
+// 鍵の判定で getPublicKeyHex() を呼ぶのは、ローカル鍵があるか NIP-07 が
+// 有効な場合だけに限る（鍵が無い状態で呼ぶと getOrCreateSecretKey 経由で
+// 黙って鍵が作られてしまうため）。
+
+import { useEffect, useState } from "react";
+import { nip19 } from "nostr-tools";
+import { loadOwnPosts } from "../browse/own-feed.ts";
+import type { PhotoPost } from "../browse/parse.ts";
+import {
+  generateAndStoreSecretKey,
+  getPublicKeyHex,
+  hasStoredKey,
+  isNip07Enabled,
+  setUseNip07,
+} from "../nostr/keys.ts";
+import {
+  KeySetup,
+  NsecBackup,
+  NsecImportForm,
+  useNip07Available,
+} from "../post/KeySetup.tsx";
+
+type KeyInfo =
+  | { kind: "checking" }
+  | { kind: "none" }
+  | { kind: "local"; pubkey: string }
+  | { kind: "nip07"; pubkey: string }
+  // NIP-07 を使う設定なのに拡張が見つからない（署名が throw する状態）。
+  | { kind: "nip07-unavailable" };
+
+export default function MyPage() {
+  const [keyInfo, setKeyInfo] = useState<KeyInfo>({ kind: "checking" });
+  // 鍵の操作のたびに増やし、状態の判定と投稿の読み直しをやり直す。
+  const [keyVersion, setKeyVersion] = useState(0);
+  const nip07Available = useNip07Available();
+
+  useEffect(() => {
+    let cancelled = false;
+    if (isNip07Enabled()) {
+      getPublicKeyHex()
+        .then((hex) => {
+          if (!cancelled) setKeyInfo({ kind: "nip07", pubkey: hex });
+        })
+        .catch(() => {
+          if (!cancelled) setKeyInfo({ kind: "nip07-unavailable" });
+        });
+    } else if (hasStoredKey()) {
+      // フラグあり・拡張なしでは getPublicKeyHex が throw する。その場合は
+      // ローカル鍵があるのに署名できない状態なので、案内を出す側に倒す。
+      getPublicKeyHex()
+        .then((hex) => {
+          if (!cancelled) setKeyInfo({ kind: "local", pubkey: hex });
+        })
+        .catch(() => {
+          if (!cancelled) setKeyInfo({ kind: "nip07-unavailable" });
+        });
+    } else {
+      setKeyInfo({ kind: "none" });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [keyVersion, nip07Available]);
+
+  const refresh = () => setKeyVersion((n) => n + 1);
+  const pubkey =
+    keyInfo.kind === "local" || keyInfo.kind === "nip07" ? keyInfo.pubkey : null;
+
+  return (
+    <>
+      <KeySection
+        keyInfo={keyInfo}
+        nip07Available={nip07Available}
+        onChanged={refresh}
+      />
+      <h2 className="me-posts-title">自分の投稿</h2>
+      {pubkey !== null ? (
+        <OwnPosts key={pubkey} pubkey={pubkey} reloadKey={keyVersion} />
+      ) : keyInfo.kind === "none" ? (
+        <p className="feed-status">
+          鍵を用意すると、あなたの投稿がここに並びます。
+        </p>
+      ) : keyInfo.kind === "nip07-unavailable" ? (
+        <p className="feed-status">
+          ブラウザ拡張の鍵が使えるようになるか、拡張の鍵を使うのをやめると、あなたの投稿がここに並びます。
+        </p>
+      ) : (
+        <p className="feed-status">鍵の状態を確認しています…</p>
+      )}
+    </>
+  );
+}
+
+function KeySection({
+  keyInfo,
+  nip07Available,
+  onChanged,
+}: {
+  keyInfo: KeyInfo;
+  nip07Available: boolean;
+  onChanged: () => void;
+}) {
+  if (keyInfo.kind === "checking") {
+    return (
+      <div className="post-card">
+        <p className="post-note">鍵の状態を確認しています…</p>
+      </div>
+    );
+  }
+
+  if (keyInfo.kind === "none") {
+    return <KeySetup onReady={onChanged} nip07Available={nip07Available} />;
+  }
+
+  if (keyInfo.kind === "nip07-unavailable") {
+    return (
+      <div className="post-card">
+        <span className="post-label">鍵の状態</span>
+        <p className="post-note">
+          ブラウザ拡張（NIP-07）の鍵を使う設定になっていますが、拡張が見つかりません。
+          拡張を有効にするか、拡張の鍵を使うのをやめてください。
+          {hasStoredKey()
+            ? "やめると、このブラウザに保存されている鍵で投稿できるようになります。"
+            : "やめると、新しい鍵の用意に進めます。"}
+        </p>
+        <button
+          type="button"
+          className="post-secondary"
+          onClick={() => {
+            setUseNip07(false);
+            onChanged();
+          }}
+        >
+          ブラウザ拡張の鍵を使うのをやめる
+        </button>
+      </div>
+    );
+  }
+
+  const isNip07 = keyInfo.kind === "nip07";
+  return (
+    <div className="post-card">
+      <span className="post-label">鍵の状態</span>
+      <p className="post-note">
+        {isNip07
+          ? "ブラウザ拡張（NIP-07）の鍵で投稿します。秘密鍵は拡張の中にあり、このページでは扱いません。"
+          : "このブラウザに保存されている鍵（ローカル鍵）で投稿します。"}
+      </p>
+
+      <span className="post-label">あなたの公開鍵（npub）</span>
+      <NpubDisplay pubkey={keyInfo.pubkey} />
+
+      <span className="post-label">鍵の操作</span>
+      {isNip07 ? (
+        <button
+          type="button"
+          className="post-secondary"
+          onClick={() => {
+            setUseNip07(false);
+            onChanged();
+          }}
+        >
+          ブラウザ拡張の鍵を使うのをやめる
+        </button>
+      ) : (
+        nip07Available && (
+          <button
+            type="button"
+            className="post-secondary"
+            onClick={() => {
+              setUseNip07(true);
+              onChanged();
+            }}
+          >
+            ブラウザ拡張（NIP-07）の鍵を使う
+          </button>
+        )
+      )}
+      <NsecImportForm id="me-nsec" onImported={onChanged} />
+      <RecreateKey onDone={onChanged} />
+      {!isNip07 && <NsecBackup />}
+    </div>
+  );
+}
+
+/** 公開鍵（npub）の表示とコピー。npub は公開してよい鍵なので、そのまま見せる。 */
+function NpubDisplay({ pubkey }: { pubkey: string }) {
+  const [copied, setCopied] = useState(false);
+  const npub = nip19.npubEncode(pubkey);
+
+  useEffect(() => {
+    setCopied(false);
+  }, [pubkey]);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(npub);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <>
+      <textarea
+        className="post-textarea"
+        value={npub}
+        readOnly
+        rows={2}
+        aria-label="あなたの公開鍵（npub）"
+      />
+      <button type="button" className="post-secondary" onClick={handleCopy}>
+        公開鍵をコピーする
+      </button>
+      {copied && <p className="post-note">コピーしました。</p>}
+    </>
+  );
+}
+
+/** 鍵の新規作成（作り直し）。投稿に使う鍵が切り替わるので、二段階で確認する。 */
+function RecreateKey({ onDone }: { onDone: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+
+  if (!confirming) {
+    return (
+      <button
+        type="button"
+        className="post-secondary"
+        onClick={() => setConfirming(true)}
+      >
+        新しい鍵を作り直す
+      </button>
+    );
+  }
+
+  return (
+    <>
+      <p className="post-note">
+        作り直すと、投稿に使う鍵が新しいものに切り替わります。これまでの投稿は前の鍵のまま残ります。
+        今の鍵の控え（nsec）を取っていないと、前の鍵では二度と投稿できなくなります。
+      </p>
+      <button
+        type="button"
+        className="post-secondary"
+        onClick={() => {
+          generateAndStoreSecretKey();
+          setConfirming(false);
+          onDone();
+        }}
+      >
+        本当に新しい鍵を作る
+      </button>
+      <button
+        type="button"
+        className="post-secondary"
+        onClick={() => setConfirming(false)}
+      >
+        やめる
+      </button>
+    </>
+  );
+}
+
+type PostsState =
+  | { status: "loading" }
+  | { status: "error" }
+  | { status: "ready"; posts: PhotoPost[] };
+
+/** 自分の投稿の一覧（読み込み中／0件／取得失敗の3状態）。 */
+function OwnPosts({ pubkey, reloadKey }: { pubkey: string; reloadKey: number }) {
+  const [state, setState] = useState<PostsState>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setState({ status: "loading" });
+    loadOwnPosts(pubkey)
+      .then((posts) => {
+        if (!cancelled) setState({ status: "ready", posts });
+      })
+      .catch(() => {
+        if (!cancelled) setState({ status: "error" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pubkey, attempt, reloadKey]);
+
+  if (state.status === "loading") {
+    return <p className="feed-status">写真を集めています…</p>;
+  }
+
+  if (state.status === "error") {
+    return (
+      <div className="feed-status">
+        <p>写真を読み込めませんでした。通信状態を確認して、もう一度お試しください。</p>
+        <button type="button" className="feed-retry" onClick={() => setAttempt((n) => n + 1)}>
+          もう一度読み込む
+        </button>
+      </div>
+    );
+  }
+
+  if (state.posts.length === 0) {
+    return (
+      <p className="feed-status">
+        まだ投稿がありません。もう行けない場所の写真を、<a href="/post/">投稿ページ</a>から送れます。
+      </p>
+    );
+  }
+
+  return (
+    <div className="feed-grid">
+      {state.posts.map((post) => (
+        <article className="feed-card" key={post.id}>
+          {post.imageUrls.map((url) => (
+            <img key={url} src={url} alt={post.caption || "自分の投稿した写真"} loading="lazy" />
+          ))}
+          {post.caption !== "" && <p className="feed-caption">{post.caption}</p>}
+          <p className="feed-meta">{post.dateLabel}</p>
+        </article>
+      ))}
+    </div>
+  );
+}
