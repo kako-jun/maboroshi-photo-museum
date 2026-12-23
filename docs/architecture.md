@@ -19,9 +19,9 @@
 
 ## スタック
 
-- ベースは hanoba を継承（Nostr 基盤・静的＋island 系の Web クライアント・PWA・CF Pages デプロイを想定）。正確なフレームワーク・リレー構成は着手時に hanoba の現行実装を読んで確定する。
-- **先行デプロイ（2026-12-22）**: 本実装に先立ち、トップページだけを静的プレースホルダとして `site/` に置き、hanoba と同様に CF Pages で公開する。Pages プロジェクト設定: production branch = `main`、build command = なし、output directory = `site`、カスタムドメイン = `maboroshi-photo-museum.llll-ll.com`。プロジェクトは 2026-12-23 に API で作成済み（トークンへ Pages: Edit を追加したうえで、GitHub 連携・カスタムドメイン付与まで完了）。本実装の scaffold が入ったら `site/` は置き換える。
-- **地図は実在の地図サービス（タイル配信）に相乗りする**。自前で地図データやタイルは持たず、ピンの描画と場所の選択だけをクライアント側（`browse/`）で行う。サービスと地図ライブラリの選定（OSM 系タイル＋Leaflet/MapLibre 等）は着手時に確定する。
+- ベースは hanoba を継承（Nostr 基盤・静的＋island 系の Web クライアント・CF Pages デプロイ）。**フレームワーク・リレー構成は確定済み（2026-12-23、本実装スライス1）**: Astro 5 + React 19 + Tailwind 4 + nostr-tools。リレーは hanoba と同じく 検索 = `wss://search.nos.today`（NIP-50）、一般 = `wss://relay.damus.io` / `wss://nos.lol`、画像アップロードは nostr.build（NIP-98）。定数は `src/nostr/constants.ts` に集約する。PWA はまだ入れない（後続スライスで導入を判断する）。
+- **デプロイ**: 先行デプロイ（2026-12-22）ではトップページだけを静的プレースホルダとして `site/` に置いて公開したが、本実装スライス1で `site/` は廃止し、通常の Astro ビルドに切り替えた。Pages プロジェクト設定: production branch = `main`、build command = `npm run build`、output directory = `dist`、カスタムドメイン = `maboroshi-photo-museum.llll-ll.com`。プロジェクト自体は 2026-12-23 に API で作成済み（トークンへ Pages: Edit を追加したうえで、GitHub 連携・カスタムドメイン付与まで完了）。
+- **地図は実在の地図サービス（タイル配信）に相乗りする**。自前で地図データやタイルは持たず、ピンの描画と場所の選択だけをクライアント側（`browse/`）で行う。サービスと地図ライブラリの選定（OSM 系タイル＋Leaflet/MapLibre 等）は**地図スライスへ先送り**する。
 - 本文・投稿は Nostr のイベントとして扱い、独自の本文ストレージ・鍵管理を抱え込まない方針（hanoba の姿勢を継承）。
 
 ## レイヤ分離
@@ -56,7 +56,6 @@ src/
 
 ## 未確定事項
 
-- フレームワーク・リレー構成（hanoba の現行実装を読んで確定）。
-- 地図サービスと地図ライブラリの選定（タイルの利用条件・意匠の寄せ幅も含めて着手時に確定）。
+- 地図サービスと地図ライブラリの選定（タイルの利用条件・意匠の寄せ幅も含めて地図スライス着手時に確定）。
 - AI再現・3D・VR 各段の処理基盤と実装方式（後段パイプライン）。
 - デッドリンク置換の運用（画像置き場が実際に消える事態が起きたら検討する。現時点では置換ロジックは持たない）。
