@@ -1,6 +1,5 @@
 ---
 import "../styles/global.css";
-import SiteFooter from "../components/SiteFooter.astro";
 import SearchPage from "../browse/SearchPage.tsx";
 
 // 探すページ。場所名の絞り込みは定義データからその場で行い、投稿本文の検索は
@@ -45,8 +44,6 @@ import SearchPage from "../browse/SearchPage.tsx";
     </header>
 
     <SearchPage client:load />
-
-    <SiteFooter />
 
     <nav>
       <a href="/">
