@@ -1,12 +1,16 @@
 // 探すページ（React 島）。ひとつの検索欄で、場所は名前（と時代メモ）から
 // 定義データをその場で絞り込み、投稿は本文を NIP-50 検索リレーで探す。
-// 検索は入力の確定（ボタン or Enter）で実行する。写真は元の色のまま出す。
+// 場所の絞り込み対象は「組み込み定義＋定義イベント」の統合一覧で、
+// 起動時に組み込み定義で即座に探せ、統合一覧が届いたら差し替える
+// （取得に失敗したら組み込み定義のまま）。検索は入力の確定（ボタン or
+// Enter）で実行する。写真は元の色のまま出す。
 // 意匠は global.css の .search-* と .feed-* を使う。
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import type { Place } from "../data/places.ts";
+import { PLACES, type Place } from "../data/places.ts";
 import type { PhotoPost } from "./parse.ts";
+import { loadMergedPlacesShared, placePageHref } from "./place-definitions.ts";
 import { matchPlaces, normalizeQuery } from "./search.ts";
 import { loadSearchPosts } from "./search-feed.ts";
 
@@ -19,8 +23,25 @@ type SearchState =
 export default function SearchPage() {
   const [input, setInput] = useState("");
   const [state, setState] = useState<SearchState>({ status: "idle" });
+  // 場所の絞り込み対象（統合一覧）。初期値は組み込み定義で、起動時の
+  // 取得が成功したら統合一覧に差し替える。
+  const [allPlaces, setAllPlaces] = useState<readonly Place[]>(PLACES);
   // 検索が重なったとき、古い検索の結果が新しい結果を上書きしないための連番。
   const runIdRef = useRef(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadMergedPlacesShared()
+      .then((merged) => {
+        if (!cancelled) setAllPlaces(merged);
+      })
+      .catch(() => {
+        // 統合一覧が引けなければ組み込み定義のまま探す。
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const runSearch = (raw: string) => {
     const query = normalizeQuery(raw);
@@ -29,7 +50,7 @@ export default function SearchPage() {
       setState({ status: "idle" });
       return;
     }
-    const places = matchPlaces(query);
+    const places = matchPlaces(query, allPlaces);
     const runId = ++runIdRef.current;
     setState({ status: "searching", query, places });
     loadSearchPosts(query)
@@ -75,7 +96,7 @@ export default function SearchPage() {
             <p className="feed-status">「{state.query}」に合う場所は見つかりませんでした。</p>
           ) : (
             state.places.map((place) => (
-              <a className="search-place" href={`/place/${place.id}/`} key={place.id}>
+              <a className="search-place" href={placePageHref(place)} key={place.id}>
                 <span className="search-place-name">{place.name}</span>
                 <span className="search-place-era">{place.eraNote}</span>
               </a>

@@ -12,7 +12,8 @@ vi.mock("../nostr/client.ts", () => ({
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NostrEvent } from "../nostr/types.ts";
-import { loadAllPlacePosts, loadPlacePosts } from "./place-feed.ts";
+import { PLACES } from "../data/places.ts";
+import { loadAllPlaceData, loadAllPlacePosts, loadPlacePosts } from "./place-feed.ts";
 
 const PUBKEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -126,6 +127,59 @@ describe("loadPlacePosts", () => {
       }),
     ]);
     const { location } = await loadPlacePosts("saigawa-pool");
+    expect(location).toEqual({ lat: 36.55, lng: 136.65 });
+  });
+
+  it("定義イベントの場所は、定義イベントのピンが投稿の採用より優先される", async () => {
+    const defId = "d".repeat(64);
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: defId,
+        created_at: 1766624000,
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place-name", "旧・山田商店"],
+          ["place-facet", "北面"],
+          ["place-location", "35.1,135.1"],
+        ],
+        content: "",
+      }),
+      event({
+        id: "post-with-pin",
+        created_at: 1766623000,
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", defId],
+          ["place-location", "36.55,136.65"],
+        ],
+      }),
+    ]);
+    const { location } = await loadPlacePosts(defId);
+    expect(location).toEqual({ lat: 35.1, lng: 135.1 });
+  });
+
+  it("定義イベントにピンが無い場所は、投稿の place-location から導出したピンを返す", async () => {
+    const defId = "d".repeat(64);
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: defId,
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place-name", "旧・山田商店"],
+          ["place-facet", "北面"],
+        ],
+        content: "",
+      }),
+      event({
+        id: "post-with-pin",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", defId],
+          ["place-location", "36.55,136.65"],
+        ],
+      }),
+    ]);
+    const { location } = await loadPlacePosts(defId);
     expect(location).toEqual({ lat: 36.55, lng: 136.65 });
   });
 
@@ -323,5 +377,50 @@ describe("loadAllPlacePostsShared", () => {
     const byPlace = await loadAllPlacePostsShared();
     expect(fetchTaggedEventsMock).toHaveBeenCalledTimes(2);
     expect(byPlace.get("saigawa-pool")?.posts.map((p) => p.id)).toEqual(["pool-1"]);
+  });
+});
+
+describe("loadAllPlaceData", () => {
+  beforeEach(() => {
+    fetchTaggedEventsMock.mockReset();
+    fetchProfileEventsMock.mockReset();
+    fetchProfileEventsMock.mockResolvedValue([]);
+  });
+
+  it("統合した場所一覧と、場所ごとの投稿を同じ取得から返す", async () => {
+    const defId = "d".repeat(64);
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: defId,
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place-name", "旧・山田商店"],
+          ["place-facet", "北面"],
+        ],
+        content: "",
+      }),
+      event({
+        id: "post-1",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", defId],
+          ["face", "facet-1"],
+        ],
+      }),
+    ]);
+    const { places, byPlace } = await loadAllPlaceData();
+    expect(places.map((place) => place.id)).toEqual([
+      ...PLACES.map((place) => place.id),
+      defId,
+    ]);
+    expect(byPlace.get(defId)?.posts.map((p) => p.id)).toEqual(["post-1"]);
+    expect(fetchTaggedEventsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("定義イベントが無ければ、場所一覧は組み込み定義だけになる", async () => {
+    fetchTaggedEventsMock.mockResolvedValue([]);
+    const { places, byPlace } = await loadAllPlaceData();
+    expect(places.map((place) => place.id)).toEqual(PLACES.map((place) => place.id));
+    expect(byPlace.size).toBe(0);
   });
 });

@@ -33,11 +33,21 @@
 // 採用した座標は、その投稿に place-location タグとして残り、読み取り側が
 // 場所のピンとして導出する（browse/place-location.ts）。場所に既にピンが
 // ある（定義の座標・導出のどちらか）場合は欄自体を出さず、EXIF GPS は捨てる。
+//
+// 場所の追加（スライス19）: 場所の選択肢は「組み込み定義＋定義イベント」の
+// 統合一覧（browse/place-definitions.ts）で、末尾の「場所を追加する」を
+// 選ぶとその場で場所登録フォーム（post/AddPlaceForm）が開く。登録した
+// 場所は選択された状態で投稿に戻る。統合一覧の取得前は組み込み定義だけ
+// で描き、?place= のイベントID（64桁 hex）は取得が終わるまで選択を保つ。
+// 新規登録の際、写真の EXIF GPS があれば登録フォームのピンの初期位置に
+// なる（EXIF 座標の使い道は「既存場所ではピンの候補／新規場所では
+// 最初の位置」で、どちらも場所のピンとしてのみ使う）。
 
 import { useEffect, useRef, useState } from "react";
 import { formatTakenDate, shortPubkey } from "../browse/parse.ts";
 import { loadDerivedPlaceLocations } from "../browse/place-location.ts";
-import { PLACES, findPlace, type PlaceLocation } from "../data/places.ts";
+import { loadMergedPlacesShared, placePageHref } from "../browse/place-definitions.ts";
+import { PLACES, findPlace, type Place, type PlaceLocation } from "../data/places.ts";
 import { formatPlaceLocationValue } from "../nostr/place-location.ts";
 import { publishEvent } from "../nostr/client.ts";
 import { buildPhotoPostTemplate, type PostImage } from "../nostr/events.ts";
@@ -53,6 +63,7 @@ import type { FaceRect } from "../revive/face-mask.ts";
 import { clipRectToImage } from "../revive/face-mask.ts";
 import { probeImageFile } from "./apply-face-mask.ts";
 import { readPhotoExif } from "./exif.ts";
+import AddPlaceForm from "./AddPlaceForm.tsx";
 import { KeySetup, NsecBackup, useNip07Available } from "./KeySetup.tsx";
 import PlacePinPicker from "./PlacePinPicker.tsx";
 import { preprocessImage } from "./preprocess.ts";
@@ -136,17 +147,33 @@ function boxStyle(photo: SelectedPhoto, box: MaskBox): React.CSSProperties | und
   };
 }
 
-/** 場所ページの ?place= から初期選択を決める。定義に無い ID は先頭の場所に落とす。 */
+/** 場所の選択肢の末尾に置く「場所を追加する」のための番兵の値。 */
+const ADD_PLACE_VALUE = "__add_place__";
+
+/**
+ * 場所ページの ?place= から初期選択を決める。
+ * 組み込み定義の ID と、定義イベントの ID らしい値（イベント ID = 64桁の
+ * 16進数）はそのまま初期選択にし、統合一覧の取得が終わるまで保つ
+ * （取得後に実在しなければ先頭の場所へ落とす）。それ以外の定義に無い
+ * 値は、最初から先頭の場所に落とす。
+ */
 function initialPlaceId(): string {
   const fallback = PLACES[0]?.id ?? "";
   if (typeof window === "undefined") return fallback;
   const requested = new URLSearchParams(window.location.search).get("place");
-  return requested !== null && findPlace(requested) !== undefined ? requested : fallback;
+  if (requested === null) return fallback;
+  if (findPlace(requested) !== undefined) return requested;
+  return /^[0-9a-f]{64}$/.test(requested) ? requested : fallback;
 }
 
 export default function PostComposer() {
   const [keyReady, setKeyReady] = useState<boolean>(() => hasStoredKey() || isNip07Enabled());
   const [pubkey, setPubkey] = useState<string | null>(null);
+  // 場所の選択肢は統合一覧（組み込み定義＋定義イベント）。取得が終わる
+  // までは組み込み定義だけで描く。
+  const [places, setPlaces] = useState<readonly Place[]>(PLACES);
+  const [placesLoaded, setPlacesLoaded] = useState(false);
+  const [showAddPlace, setShowAddPlace] = useState(false);
   const [placeId, setPlaceId] = useState<string>(initialPlaceId);
   const [facetId, setFacetId] = useState<string>("");
   const [photos, setPhotos] = useState<SelectedPhoto[]>([]);
@@ -176,7 +203,7 @@ export default function PostComposer() {
   const [placePin, setPlacePin] = useState<PlaceLocation | null>(null);
   const pinLoadStartedRef = useRef(false);
 
-  const place = findPlace(placeId);
+  const place = places.find((candidate) => candidate.id === placeId);
   const working = phase.status === "working";
   // 顔検出（probe）が終わっていない写真が1件でもある間は投稿させない。
   // 検出結果を見る前に送信すると、顔マスク既定 ON の前提が崩れて
@@ -209,6 +236,35 @@ export default function PostComposer() {
         if (mountedRef.current) setDerivedPins(new Map());
       });
   }, [place, derivedPins]);
+
+  // 統合した場所一覧の取得（定義イベントで追加された場所を選択肢に出す）。
+  // 取得に失敗したら組み込み定義のままにする。
+  useEffect(() => {
+    let cancelled = false;
+    loadMergedPlacesShared()
+      .then((merged) => {
+        if (cancelled) return;
+        setPlaces(merged);
+        setPlacesLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) setPlacesLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // 統合一覧の取得が終わっても選択中の場所が実在しない場合（?place= の
+  // イベントIDが引けなかった等）は、先頭の場所に落とす。
+  useEffect(() => {
+    if (!placesLoaded || place !== undefined || places.length === 0) return;
+    const first = places[0];
+    if (first !== undefined) {
+      setPlaceId(first.id);
+      setFacetId("");
+    }
+  }, [placesLoaded, place, places]);
 
   // 投稿に使う公開鍵の控え表示（短縮形）。鍵の用意ができたら読み直す。
   useEffect(() => {
@@ -345,6 +401,24 @@ export default function PostComposer() {
     setFacetId("");
     setPlacePin(null);
     setPhase({ status: "idle" });
+  }
+
+  /** 場所の選択肢の変更。「場所を追加する」が選ばれたら選択は変えず、登録フォームを開く。 */
+  function handlePlaceSelect(next: string) {
+    if (next === ADD_PLACE_VALUE) {
+      setShowAddPlace(true);
+      return;
+    }
+    handlePlaceChange(next);
+  }
+
+  /** 場所の登録が終わったら、その場所を選択した状態で投稿に戻る。 */
+  function handlePlaceAdded(newPlace: Place) {
+    setPlaces((prev) =>
+      prev.some((candidate) => candidate.id === newPlace.id) ? prev : [...prev, newPlace],
+    );
+    setShowAddPlace(false);
+    handlePlaceChange(newPlace.id);
   }
 
   function handleFilesSelected(list: FileList | null) {
@@ -602,7 +676,7 @@ export default function PostComposer() {
           写真は Nostr に公開されました。反映には少し時間がかかることがあります。
         </p>
         <p>
-          <a className="post-place-link" href={`/place/${place.id}/`}>
+          <a className="post-place-link" href={placePageHref(place)}>
             {place.name}のページを見る
           </a>
         </p>
@@ -629,15 +703,25 @@ export default function PostComposer() {
         id="post-place"
         className="post-select"
         value={placeId}
-        onChange={(e) => handlePlaceChange(e.target.value)}
+        onChange={(e) => handlePlaceSelect(e.target.value)}
         disabled={working}
       >
-        {PLACES.map((p) => (
+        {place === undefined && <option value={placeId}>読み込んでいます…</option>}
+        {places.map((p) => (
           <option key={p.id} value={p.id}>
-            {p.name}（{p.eraNote}）
+            {p.eraNote !== "" ? `${p.name}（${p.eraNote}）` : p.name}
           </option>
         ))}
+        <option value={ADD_PLACE_VALUE}>場所を追加する</option>
       </select>
+
+      {showAddPlace && (
+        <AddPlaceForm
+          initialPin={exifCandidate}
+          onAdded={handlePlaceAdded}
+          onCancel={() => setShowAddPlace(false)}
+        />
+      )}
 
       <label className="post-label" htmlFor="post-facet">
         写っている面

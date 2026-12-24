@@ -1,11 +1,13 @@
 ---
 import "../styles/global.css";
+import MapPlaceList from "../browse/MapPlaceList.tsx";
 import PlaceMap from "../browse/PlaceMap.tsx";
 import { PLACES } from "../data/places.ts";
 
 // 地図画面（Issue #30）。地図は OpenStreetMap タイル＋Leaflet（PlaceMap 島）。
 // ピンは座標が確認できた場所だけに立つ。座標のない場所も含め、
-// 全ての場所は下の一覧から場所ページへ入れる。
+// 全ての場所は下の一覧から場所ページへ入れる。一覧は定義イベントで
+// 追加された場所も含むため、MapPlaceList 島が統合一覧を描く。
 ---
 
 <!doctype html>
@@ -53,14 +55,7 @@ import { PLACES } from "../data/places.ts";
 
     <h2 class="section-title">場所の一覧</h2>
 
-    {
-      PLACES.map((place) => (
-        <a class="row" href={`/place/${place.id}/`}>
-          <span class="row-name">{place.name}</span>
-          <span class="row-era">{place.eraNote}</span>
-        </a>
-      ))
-    }
+    <MapPlaceList client:load />
 
     <nav>
       <a href="/">
@@ -88,38 +83,13 @@ import { PLACES } from "../data/places.ts";
 </html>
 
 <style>
-  /* 見出し（.map-head）・セクション見出し（.section-title）・下部タブは
-     global.css の共用スタイルを使う。ここには注記と場所の一覧だけを置く。 */
+  /* 見出し（.map-head）・セクション見出し（.section-title）・場所の一覧
+     （.map-row 系）・下部タブは global.css の共用スタイルを使う。
+     ここには注記だけを置く。 */
   .note {
     margin: 14px 16px 0;
     font-size: 12.5px;
     color: var(--sub);
     line-height: 1.7;
-  }
-  /* 場所の一覧（全件。座標の有無によらず場所ページへ入れる）。ウィンドウ型。 */
-  .row {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    background: linear-gradient(180deg, var(--win2), var(--win));
-    border: 3px solid #fff;
-    border-radius: 12px;
-    box-shadow:
-      0 0 0 3px #05081c,
-      0 10px 24px rgba(0, 0, 0, 0.6);
-    margin: 0 16px 10px;
-    padding: 13px 14px;
-    color: inherit;
-    text-decoration: none;
-  }
-  .row-name {
-    font-weight: 700;
-    font-size: 16.5px;
-  }
-  .row-era {
-    flex: none;
-    font-size: 13px;
-    color: var(--sub);
   }
 </style>

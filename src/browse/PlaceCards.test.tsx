@@ -5,7 +5,7 @@ const { loadSharedMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("./place-feed.ts", () => ({
-  loadAllPlacePostsShared: loadSharedMock,
+  loadAllPlaceDataShared: loadSharedMock,
 }));
 
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -53,7 +53,7 @@ describe("PlaceCards", () => {
   });
 
   it("投稿がまだ無い場所は 0面・あと全N面 で蘇る！・写真を募集中 と正直に出す", async () => {
-    loadSharedMock.mockResolvedValue(new Map());
+    loadSharedMock.mockResolvedValue({ places: PLACES, byPlace: new Map() });
     render(<PlaceCards places={PLACES} />);
     // ダイエーは全8面が未充足
     expect(await screen.findAllByText(/みんなで集めた/)).toHaveLength(PLACES.length);
@@ -73,7 +73,7 @@ describe("PlaceCards", () => {
     const byPlace = new Map<string, PlacePosts>([
       ["daiei-kanazawa", placePosts("daiei-kanazawa", ["north"])],
     ]);
-    loadSharedMock.mockResolvedValue(byPlace);
+    loadSharedMock.mockResolvedValue({ places: PLACES, byPlace });
     render(<PlaceCards places={PLACES} />);
     const daiei = await screen.findByRole("link", { name: /金沢・ダイエー跡/ });
     expect(daiei.textContent).toContain("みんなで集めた 1面");
@@ -89,7 +89,7 @@ describe("PlaceCards", () => {
         placePosts("hokuriku-shokudo", ["north", "south", "entrance", "sign", "interior", "kitchen"]),
       ],
     ]);
-    loadSharedMock.mockResolvedValue(byPlace);
+    loadSharedMock.mockResolvedValue({ places: PLACES, byPlace });
     render(<PlaceCards places={PLACES} />);
     expect(await screen.findByText("蘇った場所")).toBeInTheDocument();
     const shokudo = screen.getByRole("link", { name: /旧・北陸駅前食堂/ });
@@ -98,10 +98,39 @@ describe("PlaceCards", () => {
     expect(shokudo.textContent).toContain("全部の面が集まりました！");
   });
 
+  it("定義イベントで追加された場所もカードに出て、汎用ページへリンクする", async () => {
+    const addedPlace = {
+      id: "e".repeat(64),
+      name: "旧・山田商店",
+      eraNote: "1998年閉店",
+      facets: [
+        { id: "facet-1", label: "北面" },
+        { id: "facet-2", label: "看板" },
+      ],
+    };
+    loadSharedMock.mockResolvedValue({ places: [...PLACES, addedPlace], byPlace: new Map() });
+    render(<PlaceCards places={PLACES} />);
+    const card = await screen.findByRole("link", { name: /旧・山田商店/ });
+    expect(card).toHaveAttribute("href", `/place/?id=${addedPlace.id}`);
+    // 写真が0枚の場所は「写真を募集中」として出る（場所だけの登録で募集できる）
+    expect(card.textContent).toContain("みんなで集めた 0面");
+    expect(card.textContent).toContain("あと 2面 で蘇る！");
+    expect(card.textContent).toContain("写真を募集中");
+  });
+
+  it("一覧の末尾に「場所を追加する」があり、開くと鍵の用意から始まる", async () => {
+    loadSharedMock.mockResolvedValue({ places: PLACES, byPlace: new Map() });
+    render(<PlaceCards places={PLACES} />);
+    const button = await screen.findByRole("button", { name: "場所を追加する" });
+    fireEvent.click(button);
+    // 鍵が無い状態では、追加フォームの前に鍵の用意（KeySetup）が出る
+    expect(await screen.findByRole("button", { name: "新しい鍵を作る" })).toBeInTheDocument();
+  });
+
   it("取得失敗時は数値を出さず注記に倒し、再読み込みで復帰できる", async () => {
     loadSharedMock
       .mockRejectedValueOnce(new Error("no relay reachable"))
-      .mockResolvedValue(new Map());
+      .mockResolvedValue({ places: PLACES, byPlace: new Map() });
     render(<PlaceCards places={PLACES} />);
     expect(await screen.findByText(/場所の集まり具合を読み込めませんでした/)).toBeInTheDocument();
     // サンプル数値のようなものは出ていない

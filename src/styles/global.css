@@ -213,7 +213,8 @@ nav svg {
 .search-input,
 .post-select,
 .post-textarea,
-.post-date-input {
+.post-date-input,
+.post-input {
   box-sizing: border-box;
   font-family: var(--font);
   font-size: 15px;
@@ -227,12 +228,14 @@ nav svg {
   flex: 1;
   min-width: 0;
 }
-.search-input::placeholder {
+.search-input::placeholder,
+.post-input::placeholder {
   color: var(--sub);
 }
 .post-select,
 .post-textarea,
-.post-date-input {
+.post-date-input,
+.post-input {
   width: 100%;
 }
 .post-textarea {
@@ -432,6 +435,18 @@ a.card {
 .activity {
   margin: 0 16px 12px;
   padding: 14px 16px;
+}
+
+/* トップの場所一覧の末尾の場所追加導線（PlaceCards 島）。 */
+.add-place-entry {
+  margin: 0 16px 12px;
+  padding: 14px 16px;
+}
+.add-place-lead {
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--sub);
+  margin: 0;
 }
 .log {
   font-size: 13.5px;
@@ -794,4 +809,86 @@ a.card {
 }
 .post-pin .post-secondary {
   margin-left: 8px;
+}
+
+/* 場所追加フォーム（AddPlaceForm 島。投稿画面とトップの場所一覧で共用）の
+   面の編集行。入力欄と削除ボタンを横に並べる。 */
+.add-place-facet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.add-place-facet .post-input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+.add-place-facet-remove {
+  flex: none;
+  font-family: var(--font);
+  font-weight: 700;
+  font-size: 13.5px;
+  color: #fff;
+  background: linear-gradient(180deg, var(--win2), var(--win));
+  border: 2px solid #fff;
+  border-radius: 8px;
+  box-shadow: 0 0 0 2px #05081c;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.add-place-facet-remove:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 場所ページの「この場所に写真を投稿する」（金の主要CTA）。
+   静的ページ（place/[id]）と動的ページ（place/index）の両方が使うため共用に置く。 */
+.post-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 52px;
+  margin: 0 16px 16px;
+  border: 3px solid #fff;
+  border-radius: 12px;
+  box-shadow: 0 0 0 3px #05081c;
+  font-weight: 700;
+  font-size: 16.5px;
+  color: var(--gold-ink);
+  background: linear-gradient(180deg, #ffe97a, var(--gold) 60%, var(--gold2));
+  text-decoration: none;
+}
+.post-cta svg {
+  flex: none;
+  display: block;
+}
+
+/* 地図ページの場所の一覧（MapPlaceList 島が描く。全件。座標の有無によらず
+   場所ページへ入れる）。ウィンドウ型。 */
+.map-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  background: linear-gradient(180deg, var(--win2), var(--win));
+  border: 3px solid #fff;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 3px #05081c,
+    0 10px 24px rgba(0, 0, 0, 0.6);
+  margin: 0 16px 10px;
+  padding: 13px 14px;
+  color: inherit;
+  text-decoration: none;
+}
+.map-row-name {
+  font-weight: 700;
+  font-size: 16.5px;
+}
+.map-row-era {
+  flex: none;
+  font-size: 13px;
+  color: var(--sub);
 }

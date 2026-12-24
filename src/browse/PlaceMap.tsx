@@ -4,8 +4,10 @@
 // 帰属表示（© OpenStreetMap contributors）は Leaflet の attribution control で出す。
 //
 // ピンは「定義の座標がある場所」と「投稿から導出された座標がある場所」に立つ
-// （browse/pinnable.ts / place-location.ts）。導出は読み込み時にリレーから
-// 投稿を取得して行い、取得に失敗した場合は定義の座標だけで描く。
+// （browse/pinnable.ts / place-location.ts）。場所の一覧は「組み込み定義＋
+// 定義イベント」の統合（定義イベントの場所は、定義にピンが載っていれば
+// その座標で立つ）で、導出は読み込み時にリレーから投稿を取得して行う。
+// 取得に失敗した場合は、渡された定義（組み込み）の座標だけで描く。
 // 座標のない場所は、地図下の一覧からのみ入れる。
 // 意匠は global.css の .map-* を使う。タイル自体は標準のまま、枠とピンで寄せる。
 
@@ -16,6 +18,7 @@ import type { Place } from "../data/places.ts";
 import { PIN_ICON_ANCHOR, PIN_ICON_HTML, PIN_ICON_SIZE } from "./pin-icon.ts";
 import { pinnablePlaces } from "./pinnable.ts";
 import { loadDerivedPlaceLocations } from "./place-location.ts";
+import { loadMergedPlacesShared, placePageHref } from "./place-definitions.ts";
 
 // 初期表示の中心と縮尺。最初の実座標として確認できた金沢・ダイエー跡
 // （data/places.ts の daiei-kanazawa の location）に寄せる。座標の正本は
@@ -45,6 +48,11 @@ export default function PlaceMap({ places }: { places: readonly Place[] }) {
           '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       }).addTo(map);
 
+      // 統合した場所一覧（定義イベントで追加された場所を含む）。取得に
+      // 失敗したら、渡された定義（組み込み）だけで描く。
+      const mergedPlaces = await loadMergedPlacesShared().catch(() => places);
+      if (cancelled || map === undefined) return;
+
       // 投稿から導出されるピン（定義に座標の無い場所）。取得に失敗しても
       // 地図自体は定義の座標だけで使えるため、失敗は握って定義だけに倒す。
       const derived = await loadDerivedPlaceLocations().catch(
@@ -52,7 +60,7 @@ export default function PlaceMap({ places }: { places: readonly Place[] }) {
       );
       if (cancelled || map === undefined) return;
 
-      for (const { place, lat, lng } of pinnablePlaces(places, derived)) {
+      for (const { place, lat, lng } of pinnablePlaces(mergedPlaces, derived)) {
         const icon = L.divIcon({
           className: "map-pin",
           html: PIN_ICON_HTML,
@@ -68,7 +76,7 @@ export default function PlaceMap({ places }: { places: readonly Place[] }) {
         const era = document.createElement("span");
         era.textContent = place.eraNote;
         const link = document.createElement("a");
-        link.href = `/place/${place.id}/`;
+        link.href = placePageHref(place);
         link.textContent = "場所の画面へ";
         popup.append(name, era, link);
         L.marker([lat, lng], { icon, title: place.name }).addTo(map).bindPopup(popup);

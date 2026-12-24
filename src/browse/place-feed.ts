@@ -4,11 +4,12 @@
 // 絞り込みは取得後にクライアント側で行う（タグ付き投稿をまとめて取り、
 // parsePhotoMeta で場所が一致するものだけを残す）。
 
-import { findPlace, type PlaceLocation } from "../data/places.ts";
+import { findPlace, type Place, type PlaceLocation } from "../data/places.ts";
 import { fetchTaggedEvents } from "../nostr/client.ts";
 import type { NostrEvent } from "../nostr/types.ts";
 import type { PhotoMeta } from "../state/gauge.ts";
 import { parsePhotoMeta, parsePhotoPost, type PhotoPost } from "./parse.ts";
+import { findPlaceDefinition, mergePlaceDefinitions } from "./place-definitions.ts";
 import { derivePlaceLocations } from "./place-location.ts";
 import { applyAuthorNames, loadAuthorNames, withAuthorNames } from "./profiles.ts";
 
@@ -17,8 +18,9 @@ export interface PlacePosts {
   posts: PhotoPost[];
   metas: PhotoMeta[];
   /**
-   * 場所のピン（定義の座標があればそれ、無ければ同じ取得の投稿から
-   * 導出された座標）。どちらも無ければ undefined（ピンは立たない）。
+   * 場所のピン（組み込み定義の座標 ＞ 定義イベントのピン ＞ 同じ取得の
+   * 投稿から導出された座標の優先順位で解決）。どれも無ければ
+   * undefined（ピンは立たない）。
    */
   location?: PlaceLocation;
 }
@@ -56,31 +58,79 @@ function collectPlacePosts(events: readonly NostrEvent[]): Map<string, PlacePost
 export async function loadPlacePosts(placeId: string, limit = 200): Promise<PlacePosts> {
   const events = await fetchTaggedEvents(limit);
   const entry = collectPlacePosts(events).get(placeId) ?? { posts: [], metas: [] };
-  // ピンは同じ取得の投稿から導出する（追加の取得はしない）。
-  const location = findPlace(placeId)?.location ?? derivePlaceLocations(events).get(placeId);
+  // ピンは同じ取得のイベントから解決する（追加の取得はしない）。優先順位は
+  // 「組み込み定義 ＞ 定義イベントのピン ＞ 投稿で最も古い採用」
+  // （docs/architecture.md の「場所のピン」）。
+  const location =
+    findPlace(placeId)?.location ??
+    findPlaceDefinition(events, placeId)?.location ??
+    derivePlaceLocations(events).get(placeId);
   return { posts: await withAuthorNames(entry.posts), metas: entry.metas, location };
+}
+
+/** 全場所ぶんの読み込み結果。統合した場所一覧と、場所ごとの投稿の組。 */
+export interface AllPlaceData {
+  /** 組み込み定義＋定義イベントを統合した場所一覧（place-definitions.ts）。 */
+  places: Place[];
+  /** 場所IDで引く投稿の組。投稿の無い場所は現れない（呼び出し側は空として扱う）。 */
+  byPlace: ReadonlyMap<string, PlacePosts>;
+}
+
+/**
+ * 全場所ぶんをまとめて1回の取得で読む中核。場所一覧の統合（定義イベントの
+ * 解釈）と投稿の振り分けは、同じ取得のイベントから行う（追加の取得はしない）。
+ * 表示名の解決も全場所ぶんまとめて1回だけ行う（場所ごとに取得を走らせない）。
+ */
+async function loadAll(limit: number): Promise<AllPlaceData> {
+  const events = await fetchTaggedEvents(limit);
+  const places = mergePlaceDefinitions(events);
+  const byPlace = collectPlacePosts(events);
+  const allPosts = [...byPlace.values()].flatMap((entry) => entry.posts);
+  if (allPosts.length === 0) return { places, byPlace };
+  const names = await loadAuthorNames(allPosts.map((post) => post.pubkey));
+  if (names.size === 0) return { places, byPlace };
+  const named = new Map<string, PlacePosts>();
+  for (const [placeId, entry] of byPlace) {
+    named.set(placeId, { posts: applyAuthorNames(entry.posts, names), metas: entry.metas });
+  }
+  return { places, byPlace: named };
+}
+
+/**
+ * 全場所ぶんの写真投稿と場所一覧をまとめて1回の取得で読む。
+ * トップページの場所一覧（場所ごとのゲージ表示と、定義イベントで追加された
+ * 場所の表示）が使う。取得失敗時は throw する（呼び出し側が失敗表示を出す）。
+ */
+export async function loadAllPlaceData(limit = 200): Promise<AllPlaceData> {
+  return loadAll(limit);
 }
 
 /**
  * 全場所ぶんの写真投稿をまとめて1回の取得で読み、場所IDで引ける Map にして返す。
- * トップページの場所一覧（場所ごとのゲージ表示）が使う。取得は1回だけで、
  * 振り分けは loadPlacePosts と同じ collectPlacePosts を共有する。
  * 投稿の無い場所は Map に現れない（呼び出し側は空として扱う）。
  * 取得失敗時は throw する（呼び出し側が失敗表示を出す）。
  */
 export async function loadAllPlacePosts(limit = 200): Promise<ReadonlyMap<string, PlacePosts>> {
-  const events = await fetchTaggedEvents(limit);
-  const byPlace = collectPlacePosts(events);
-  // 表示名の解決は全場所ぶんまとめて1回だけ行う（場所ごとに取得を走らせない）。
-  const allPosts = [...byPlace.values()].flatMap((entry) => entry.posts);
-  if (allPosts.length === 0) return byPlace;
-  const names = await loadAuthorNames(allPosts.map((post) => post.pubkey));
-  if (names.size === 0) return byPlace;
-  const result = new Map<string, PlacePosts>();
-  for (const [placeId, entry] of byPlace) {
-    result.set(placeId, { posts: applyAuthorNames(entry.posts, names), metas: entry.metas });
+  return (await loadAll(limit)).byPlace;
+}
+
+let sharedAllPlaceData: Promise<AllPlaceData> | null = null;
+
+/**
+ * loadAllPlaceData の共有版。トップページの複数の島（場所カード・活動ログ）が
+ * 同じ取得を二重に走らせないよう、最初の呼び出しの Promise をモジュール内で
+ * 共有する。失敗した場合は共有を破棄し、次の呼び出し（再読み込み）で
+ * 取得し直せるようにする。
+ */
+export function loadAllPlaceDataShared(limit = 200): Promise<AllPlaceData> {
+  if (sharedAllPlaceData === null) {
+    sharedAllPlaceData = loadAllPlaceData(limit).catch((error: unknown) => {
+      sharedAllPlaceData = null;
+      throw error;
+    });
   }
-  return result;
+  return sharedAllPlaceData;
 }
 
 let sharedAllPlacePosts: Promise<ReadonlyMap<string, PlacePosts>> | null = null;
@@ -88,17 +138,20 @@ let sharedAllPlacePosts: Promise<ReadonlyMap<string, PlacePosts>> | null = null;
 /**
  * loadAllPlacePosts の共有版。トップページの複数の島（場所カード・協力
  * ストリップ・活動ログ）が同じ取得を二重に走らせないよう、最初の呼び出しの
- * Promise をモジュール内で共有する。失敗した場合は共有を破棄し、
+ * Promise をモジュール内で共有する。実体は loadAllPlaceDataShared と同じ
+ * 1回の取得で、こちらは投稿の組だけを返す。失敗した場合は共有を破棄し、
  * 次の呼び出し（再読み込み）で取得し直せるようにする。
  */
 export function loadAllPlacePostsShared(
   limit = 200,
 ): Promise<ReadonlyMap<string, PlacePosts>> {
   if (sharedAllPlacePosts === null) {
-    sharedAllPlacePosts = loadAllPlacePosts(limit).catch((error: unknown) => {
-      sharedAllPlacePosts = null;
-      throw error;
-    });
+    sharedAllPlacePosts = loadAllPlaceDataShared(limit)
+      .then((data) => data.byPlace)
+      .catch((error: unknown) => {
+        sharedAllPlacePosts = null;
+        throw error;
+      });
   }
   return sharedAllPlacePosts;
 }

@@ -1,6 +1,12 @@
 // イベントテンプレート構築の純粋関数。署名・送信はしない（keys / client の責務）。
 
 import { isValidPhotoDate } from "./photo-date.ts";
+import {
+  PLACE_ERA_TAG,
+  PLACE_FACET_TAG,
+  PLACE_NAME_TAG,
+  normalizeFacetLabels,
+} from "./place-definition.ts";
 import { formatPlaceLocationValue, isValidPlaceLocation } from "./place-location.ts";
 import { buildAutoTags } from "./tags.ts";
 import type { EventTemplate } from "./types.ts";
@@ -134,5 +140,65 @@ export function buildPhotoPostTemplate(input: {
     created_at: input.createdAt ?? nowSec(),
     tags,
     content: lines.join("\n"),
+  };
+}
+
+/**
+ * 場所の定義イベント（kind:1）のテンプレートを構築する（スライス19）。
+ *
+ * 利用者が追加した場所の定義を Nostr に残すためのイベントで、場所 ID は
+ * 署名後のイベント id そのものになる（構築時点ではまだ決まらない）。
+ * タグの並び:
+ *   1. 自動付与タグ（buildAutoTags: t / client）
+ *   2. ["place-name", "<場所名>"]（必須。定義イベントの目印を兼ねる）
+ *   3. ["place-era", "<時代メモ>"]（時代メモがある場合だけ）
+ *   4. ["place-facet", "<面ラベル>"] × 面の数（並び順が面の並び。面 ID は
+ *      読み取り側が順序から決定的に作る。nostr/place-definition.ts）
+ *   5. ["place-location", "<緯度>,<経度>"]（ピンを置いた場合だけ）
+ * content は空（定義は全てタグに載せる）。
+ *
+ * - 名前が空なら throw、面が1つも無ければ throw（ゲージの測れない場所は作らない）。
+ * - 面ラベルは前後の空白を取り除き、空のものは落とす（normalizeFacetLabels）。
+ * - placeLocation は検証を通った座標のときだけタグに載せる（写真投稿と同じ流儀）。
+ */
+export function buildPlaceDefinitionTemplate(input: {
+  name: string;
+  eraNote?: string;
+  facetLabels: readonly string[];
+  placeLocation?: { lat: number; lng: number } | null;
+  createdAt?: number;
+}): EventTemplate {
+  const name = input.name.trim();
+  if (name === "") {
+    throw new Error("場所の名前が入力されていません");
+  }
+  const facetLabels = normalizeFacetLabels(input.facetLabels);
+  if (facetLabels.length === 0) {
+    throw new Error("集める面が1つ以上必要です");
+  }
+
+  const tags: string[][] = [...buildAutoTags(), [PLACE_NAME_TAG, name]];
+  const eraNote = (input.eraNote ?? "").trim();
+  if (eraNote !== "") {
+    tags.push([PLACE_ERA_TAG, eraNote]);
+  }
+  for (const label of facetLabels) {
+    tags.push([PLACE_FACET_TAG, label]);
+  }
+  if (
+    input.placeLocation != null &&
+    isValidPlaceLocation(input.placeLocation.lat, input.placeLocation.lng)
+  ) {
+    tags.push([
+      "place-location",
+      formatPlaceLocationValue(input.placeLocation.lat, input.placeLocation.lng),
+    ]);
+  }
+
+  return {
+    kind: 1,
+    created_at: input.createdAt ?? nowSec(),
+    tags,
+    content: "",
   };
 }

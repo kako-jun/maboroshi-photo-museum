@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildNip98AuthEvent, buildPhotoPostTemplate, buildProfileTemplate } from "./events.ts";
+import {
+  buildNip98AuthEvent,
+  buildPhotoPostTemplate,
+  buildPlaceDefinitionTemplate,
+  buildProfileTemplate,
+} from "./events.ts";
 
 const IMG1 = "https://image.nostr.build/aaa.jpg";
 const IMG2 = "https://image.nostr.build/bbb.png";
@@ -169,5 +174,70 @@ describe("buildProfileTemplate", () => {
     const after = Math.floor(Date.now() / 1000);
     expect(ev.created_at).toBeGreaterThanOrEqual(before);
     expect(ev.created_at).toBeLessThanOrEqual(after);
+  });
+});
+
+describe("buildPlaceDefinitionTemplate", () => {
+  it("自動付与タグ＋place-name＋place-era＋place-facet の順でタグを並べる", () => {
+    const ev = buildPlaceDefinitionTemplate({
+      name: "旧・山田商店",
+      eraNote: "1998年閉店",
+      facetLabels: ["北面", "看板"],
+      createdAt: 1700000000,
+    });
+    expect(ev.kind).toBe(1);
+    expect(ev.created_at).toBe(1700000000);
+    expect(ev.tags).toEqual([
+      ["t", "maboroshi-photo-museum"],
+      ["client", "maboroshi-photo-museum"],
+      ["place-name", "旧・山田商店"],
+      ["place-era", "1998年閉店"],
+      ["place-facet", "北面"],
+      ["place-facet", "看板"],
+    ]);
+    expect(ev.content).toBe("");
+  });
+
+  it("時代メモが無ければ place-era を付けず、ピンは検証を通った場合だけ載せる", () => {
+    const withPin = buildPlaceDefinitionTemplate({
+      name: "旧・山田商店",
+      facetLabels: ["北面"],
+      placeLocation: { lat: 36.5713, lng: 136.6547 },
+      createdAt: 1700000000,
+    });
+    expect(withPin.tags).toContainEqual(["place-location", "36.5713,136.6547"]);
+    expect(withPin.tags.some((tag) => tag[0] === "place-era")).toBe(false);
+
+    const invalidPin = buildPlaceDefinitionTemplate({
+      name: "旧・山田商店",
+      facetLabels: ["北面"],
+      placeLocation: { lat: 123, lng: 136.6547 },
+      createdAt: 1700000000,
+    });
+    expect(invalidPin.tags.some((tag) => tag[0] === "place-location")).toBe(false);
+  });
+
+  it("名前と面ラベルは前後の空白を取り除き、空の面は落とす", () => {
+    const ev = buildPlaceDefinitionTemplate({
+      name: "  旧・山田商店  ",
+      eraNote: "  ",
+      facetLabels: [" 北面 ", "", "  ", "看板"],
+      createdAt: 1700000000,
+    });
+    expect(ev.tags).toContainEqual(["place-name", "旧・山田商店"]);
+    expect(ev.tags.filter((tag) => tag[0] === "place-facet")).toEqual([
+      ["place-facet", "北面"],
+      ["place-facet", "看板"],
+    ]);
+    expect(ev.tags.some((tag) => tag[0] === "place-era")).toBe(false);
+  });
+
+  it("名前が空なら throw し、面が1つも無ければ throw する", () => {
+    expect(() =>
+      buildPlaceDefinitionTemplate({ name: "  ", facetLabels: ["北面"] }),
+    ).toThrow("場所の名前が入力されていません");
+    expect(() =>
+      buildPlaceDefinitionTemplate({ name: "旧・山田商店", facetLabels: ["", " "] }),
+    ).toThrow("集める面が1つ以上必要です");
   });
 });
