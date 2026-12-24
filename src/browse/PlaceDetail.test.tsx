@@ -8,15 +8,25 @@ vi.mock("./place-feed.ts", () => ({
   loadPlacePosts: loadPlacePostsMock,
 }));
 
+// 小地図（Leaflet）は差し替える。地図そのものの正しさは扱わない
+// （PlaceMap と同じく、島の表示分岐だけを見る）。
+vi.mock("./PlaceMiniMap.tsx", () => ({
+  default: ({ lat, lng }: { lat: number; lng: number }) => (
+    <div data-testid="place-mini-map" data-lat={lat} data-lng={lng} />
+  ),
+}));
+
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { PhotoMeta, PlaceDefinition } from "../state/gauge.ts";
+import type { Place } from "../data/places.ts";
+import type { PhotoMeta } from "../state/gauge.ts";
 import PlaceDetail from "./PlaceDetail.tsx";
 import type { PhotoPost } from "./parse.ts";
 
-const DEFINITION: PlaceDefinition = {
+const DEFINITION: Place = {
   id: "daiei-kanazawa",
   name: "金沢・ダイエー跡",
+  eraNote: "1981年開店・2005年閉店",
   facets: [
     { id: "north", label: "北面" },
     { id: "south", label: "南面" },
@@ -46,13 +56,13 @@ describe("PlaceDetail", () => {
 
   it("取得が終わるまでは読み込み中を出す", () => {
     loadPlacePostsMock.mockReturnValue(new Promise(() => {}));
-    render(<PlaceDetail definition={DEFINITION} />);
+    render(<PlaceDetail place={DEFINITION} />);
     expect(screen.getByText("写真を集めています…")).toBeInTheDocument();
   });
 
   it("0件ならゲージ0%（全ての面が✗）と「まだ集まっていない」旨を出す", async () => {
     loadPlacePostsMock.mockResolvedValue({ posts: [], metas: [] });
-    render(<PlaceDetail definition={DEFINITION} />);
+    render(<PlaceDetail place={DEFINITION} />);
     expect(await screen.findByText(/この場所の写真はまだ集まっていません/)).toBeInTheDocument();
     expect(screen.getByText("復元ゲージ 0%")).toBeInTheDocument();
     expect(screen.getByText("あと2面")).toBeInTheDocument();
@@ -62,7 +72,7 @@ describe("PlaceDetail", () => {
 
   it("取得失敗なら失敗表示と再読み込みボタンを出す", async () => {
     loadPlacePostsMock.mockRejectedValue(new Error("no relay reachable"));
-    render(<PlaceDetail definition={DEFINITION} />);
+    render(<PlaceDetail place={DEFINITION} />);
     expect(await screen.findByText(/写真を読み込めませんでした/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "もう一度読み込む" })).toBeInTheDocument();
   });
@@ -71,7 +81,7 @@ describe("PlaceDetail", () => {
     loadPlacePostsMock
       .mockRejectedValueOnce(new Error("no relay reachable"))
       .mockResolvedValue({ posts: [POST], metas: [meta("id-1", "north")] });
-    render(<PlaceDetail definition={DEFINITION} />);
+    render(<PlaceDetail place={DEFINITION} />);
     const button = await screen.findByRole("button", { name: "もう一度読み込む" });
     fireEvent.click(button);
     const img = await screen.findByRole("img");
@@ -82,7 +92,7 @@ describe("PlaceDetail", () => {
 
   it("投稿があれば写真と、面ごとの ✓/✗ と充足率を出す", async () => {
     loadPlacePostsMock.mockResolvedValue({ posts: [POST], metas: [meta("id-1", "north")] });
-    render(<PlaceDetail definition={DEFINITION} />);
+    render(<PlaceDetail place={DEFINITION} />);
     const img = await screen.findByRole("img");
     expect(img).toHaveAttribute("src", "https://example.com/shop.jpg");
     expect(screen.getByText("復元ゲージ 50%")).toBeInTheDocument();
@@ -93,10 +103,32 @@ describe("PlaceDetail", () => {
 
   it("face の無い投稿は写真として出るがゲージには数えない", async () => {
     loadPlacePostsMock.mockResolvedValue({ posts: [POST], metas: [meta("id-1", "")] });
-    render(<PlaceDetail definition={DEFINITION} />);
+    render(<PlaceDetail place={DEFINITION} />);
     expect(await screen.findByRole("img")).toBeInTheDocument();
     expect(screen.getByText("復元ゲージ 0%")).toBeInTheDocument();
     expect(screen.getByText("あと2面")).toBeInTheDocument();
+  });
+
+  it("ピン（解決された座標）があれば小地図と座標を出す", async () => {
+    loadPlacePostsMock.mockResolvedValue({
+      posts: [POST],
+      metas: [meta("id-1", "north")],
+      location: { lat: 36.5713, lng: 136.6547 },
+    });
+    render(<PlaceDetail place={DEFINITION} />);
+    expect(await screen.findByText("場所のピン")).toBeInTheDocument();
+    const miniMap = screen.getByTestId("place-mini-map");
+    expect(miniMap).toHaveAttribute("data-lat", "36.5713");
+    expect(miniMap).toHaveAttribute("data-lng", "136.6547");
+    expect(screen.getByText(/緯度 36.5713、経度 136.6547/)).toBeInTheDocument();
+  });
+
+  it("ピンが無ければピンの欄を出さない", async () => {
+    loadPlacePostsMock.mockResolvedValue({ posts: [POST], metas: [meta("id-1", "north")] });
+    render(<PlaceDetail place={DEFINITION} />);
+    expect(await screen.findByRole("img")).toBeInTheDocument();
+    expect(screen.queryByText("場所のピン")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("place-mini-map")).not.toBeInTheDocument();
   });
 
   it("全ての面が埋まれば幻想モード解放済みを出す", async () => {
@@ -104,7 +136,7 @@ describe("PlaceDetail", () => {
       posts: [POST, { ...POST, id: "id-2" }],
       metas: [meta("id-1", "north"), meta("id-2", "south")],
     });
-    render(<PlaceDetail definition={DEFINITION} />);
+    render(<PlaceDetail place={DEFINITION} />);
     expect(await screen.findByText("幻想モード解放済み")).toBeInTheDocument();
     expect(screen.getByText("復元ゲージ 100%")).toBeInTheDocument();
   });

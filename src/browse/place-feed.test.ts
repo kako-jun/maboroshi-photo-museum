@@ -98,6 +98,51 @@ describe("loadPlacePosts", () => {
     await expect(loadPlacePosts("daiei-kanazawa")).rejects.toThrow("no relay reachable");
   });
 
+  it("ピンは定義の座標を優先して返す（ダイエー跡）", async () => {
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: "with-pin",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "daiei-kanazawa"],
+          ["place-location", "35.0,135.0"],
+        ],
+      }),
+    ]);
+    const { location } = await loadPlacePosts("daiei-kanazawa");
+    expect(location).toEqual({ lat: 36.5713, lng: 136.6547 });
+  });
+
+  it("定義に座標が無い場所は、投稿の place-location から導出したピンを返す", async () => {
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: "with-pin",
+        created_at: 1766625000,
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "saigawa-pool"],
+          ["place-location", "36.55,136.65"],
+        ],
+      }),
+    ]);
+    const { location } = await loadPlacePosts("saigawa-pool");
+    expect(location).toEqual({ lat: 36.55, lng: 136.65 });
+  });
+
+  it("定義にも投稿にも座標が無ければピンは undefined", async () => {
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: "no-pin",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "saigawa-pool"],
+        ],
+      }),
+    ]);
+    const { location } = await loadPlacePosts("saigawa-pool");
+    expect(location).toBeUndefined();
+  });
+
   it("kind:0 に名前があれば authorLabel を名前で出す", async () => {
     fetchTaggedEventsMock.mockResolvedValue([
       event({

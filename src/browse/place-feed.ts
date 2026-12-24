@@ -4,16 +4,23 @@
 // 絞り込みは取得後にクライアント側で行う（タグ付き投稿をまとめて取り、
 // parsePhotoMeta で場所が一致するものだけを残す）。
 
+import { findPlace, type PlaceLocation } from "../data/places.ts";
 import { fetchTaggedEvents } from "../nostr/client.ts";
 import type { NostrEvent } from "../nostr/types.ts";
 import type { PhotoMeta } from "../state/gauge.ts";
 import { parsePhotoMeta, parsePhotoPost, type PhotoPost } from "./parse.ts";
+import { derivePlaceLocations } from "./place-location.ts";
 import { applyAuthorNames, loadAuthorNames, withAuthorNames } from "./profiles.ts";
 
 /** 場所ページの表示データ。写真一覧と、ゲージ算出用の写真メタ（同じ投稿の組）。 */
 export interface PlacePosts {
   posts: PhotoPost[];
   metas: PhotoMeta[];
+  /**
+   * 場所のピン（定義の座標があればそれ、無ければ同じ取得の投稿から
+   * 導出された座標）。どちらも無ければ undefined（ピンは立たない）。
+   */
+  location?: PlaceLocation;
 }
 
 /**
@@ -49,7 +56,9 @@ function collectPlacePosts(events: readonly NostrEvent[]): Map<string, PlacePost
 export async function loadPlacePosts(placeId: string, limit = 200): Promise<PlacePosts> {
   const events = await fetchTaggedEvents(limit);
   const entry = collectPlacePosts(events).get(placeId) ?? { posts: [], metas: [] };
-  return { posts: await withAuthorNames(entry.posts), metas: entry.metas };
+  // ピンは同じ取得の投稿から導出する（追加の取得はしない）。
+  const location = findPlace(placeId)?.location ?? derivePlaceLocations(events).get(placeId);
+  return { posts: await withAuthorNames(entry.posts), metas: entry.metas, location };
 }
 
 /**

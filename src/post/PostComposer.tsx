@@ -25,10 +25,20 @@
 // 選択時点が唯一の機会）、日付があれば初期値として採用する。利用者は
 // 日付欄で変更・削除でき、空のまま投稿してもよい。採用した日付は
 // imeta の taken（YYYY-MM-DD）として写真ごとに保存される。
+//
+// 場所のピン（スライス16）: 座標は場所に付く（1場所1ピン。写真には付けない）。
+// 選択した場所にピンがまだ無い場合に限り、ピン設定の欄を出す: 写真の
+// EXIF GPS があれば場所のピンの候補として提示し（採用は任意）、地図
+// ピッカー（post/PlacePinPicker）でドラッグ・タップで調整できる。
+// 採用した座標は、その投稿に place-location タグとして残り、読み取り側が
+// 場所のピンとして導出する（browse/place-location.ts）。場所に既にピンが
+// ある（定義の座標・導出のどちらか）場合は欄自体を出さず、EXIF GPS は捨てる。
 
 import { useEffect, useRef, useState } from "react";
 import { formatTakenDate, shortPubkey } from "../browse/parse.ts";
-import { PLACES, findPlace } from "../data/places.ts";
+import { loadDerivedPlaceLocations } from "../browse/place-location.ts";
+import { PLACES, findPlace, type PlaceLocation } from "../data/places.ts";
+import { formatPlaceLocationValue } from "../nostr/place-location.ts";
 import { publishEvent } from "../nostr/client.ts";
 import { buildPhotoPostTemplate, type PostImage } from "../nostr/events.ts";
 import { isValidPhotoDate } from "../nostr/photo-date.ts";
@@ -44,6 +54,7 @@ import { clipRectToImage } from "../revive/face-mask.ts";
 import { probeImageFile } from "./apply-face-mask.ts";
 import { readPhotoExif } from "./exif.ts";
 import { KeySetup, NsecBackup, useNip07Available } from "./KeySetup.tsx";
+import PlacePinPicker from "./PlacePinPicker.tsx";
 import { preprocessImage } from "./preprocess.ts";
 
 /** 顔マスクの枠1件。矩形は処理後画像（長辺上限に縮小後）の座標系。 */
@@ -76,6 +87,8 @@ interface SelectedPhoto {
   detectState: "running" | "done" | "unavailable" | "failed";
   /** EXIF から読めた撮影日（"YYYY-MM-DD"）。読めなかった・読み取り前は null。 */
   exifDate: string | null;
+  /** EXIF から読めた GPS 座標。場所のピンの候補提示にだけ使う（写真には付けない）。 */
+  exifGps: { lat: number; lng: number } | null;
   /** 投稿に付ける撮影日（"YYYY-MM-DD"）。空文字は付けない（任意項目）。 */
   takenDate: string;
   /** 利用者が日付欄を手で変えたか。EXIF の到着で上書きしないための印。 */
@@ -157,12 +170,45 @@ export default function PostComposer() {
   const mountedRef = useRef(true);
   const nip07Available = useNip07Available();
 
+  // 場所のピン（スライス16）。derivedPins は投稿から導出された場所ごとの
+  // 座標（null は未取得）。placePin はこの投稿で採用・調整したピン。
+  const [derivedPins, setDerivedPins] = useState<ReadonlyMap<string, PlaceLocation> | null>(null);
+  const [placePin, setPlacePin] = useState<PlaceLocation | null>(null);
+  const pinLoadStartedRef = useRef(false);
+
   const place = findPlace(placeId);
   const working = phase.status === "working";
   // 顔検出（probe）が終わっていない写真が1件でもある間は投稿させない。
   // 検出結果を見る前に送信すると、顔マスク既定 ON の前提が崩れて
   // マスク無しで公開されてしまうため。
   const detecting = photos.some((p) => p.detectState === "running");
+  // ピン設定の欄を出すのは「定義に座標が無く、導出されたピンも無い」場所だけ。
+  // 導出の取得が終わるまでは出さない（既にあるピンを二重に設定させない）。
+  const showPinSection =
+    place !== undefined &&
+    place.location === undefined &&
+    derivedPins !== null &&
+    !derivedPins.has(place.id);
+  // EXIF GPS の候補は、選ばれた写真の中で最初に GPS を持つものの座標。
+  const exifCandidate = photos.find((p) => p.exifGps !== null)?.exifGps ?? null;
+
+  // 導出されたピンの取得（場所に既にピンがあるかの判定用）。定義に座標の
+  // 無い場所が選ばれたときに、全場所ぶんをまとめて1回だけ取得する。
+  // 取得に失敗した場合は「ピンなし」として欄を出す: 仮に既存のピンが
+  // あっても、読み取り側の導出（最も古い採用が優先）で既存のピンが
+  // 勝つため、二重設定にはならない。
+  useEffect(() => {
+    if (place === undefined || place.location !== undefined) return;
+    if (derivedPins !== null || pinLoadStartedRef.current) return;
+    pinLoadStartedRef.current = true;
+    loadDerivedPlaceLocations()
+      .then((map) => {
+        if (mountedRef.current) setDerivedPins(map);
+      })
+      .catch(() => {
+        if (mountedRef.current) setDerivedPins(new Map());
+      });
+  }, [place, derivedPins]);
 
   // 投稿に使う公開鍵の控え表示（短縮形）。鍵の用意ができたら読み直す。
   useEffect(() => {
@@ -297,6 +343,7 @@ export default function PostComposer() {
   function handlePlaceChange(next: string) {
     setPlaceId(next);
     setFacetId("");
+    setPlacePin(null);
     setPhase({ status: "idle" });
   }
 
@@ -314,6 +361,7 @@ export default function PostComposer() {
       maskSize: null,
       detectState: "running",
       exifDate: null,
+      exifGps: null,
       takenDate: "",
       dateEdited: false,
     }));
@@ -322,21 +370,23 @@ export default function PostComposer() {
     setPhase({ status: "idle" });
     // EXIF は再エンコード（退色復活・顔マスク）で消えるため、原本から
     // 選択直後に読む。撮影日があれば初期値として採用する（利用者が先に
-    // 手入力していたら上書きしない）。日付は任意項目なので、読み取りの
+    // 手入力していたら上書きしない）。GPS は場所のピンの候補提示にだけ
+    // 使う（写真には付けない）。日付・GPS とも任意の材料なので、読み取りの
     // 成否で投稿は止めない（顔検出のような送信ガードは付けない）。
     for (const target of added) {
       readPhotoExif(target.file)
         .then((exif) => {
-          if (!mountedRef.current || exif.takenDate === null) return;
-          const exifDate = exif.takenDate;
+          if (!mountedRef.current) return;
+          if (exif.takenDate === null && exif.gps === null) return;
           setPhotos((prev) =>
             prev.map((p) => {
               if (p.previewUrl !== target.previewUrl) return p;
-              return {
-                ...p,
-                exifDate,
-                takenDate: p.dateEdited ? p.takenDate : exifDate,
-              };
+              const next: SelectedPhoto = { ...p, exifGps: exif.gps ?? p.exifGps };
+              if (exif.takenDate !== null) {
+                next.exifDate = exif.takenDate;
+                next.takenDate = p.dateEdited ? p.takenDate : exif.takenDate;
+              }
+              return next;
             }),
           );
         })
@@ -494,9 +544,23 @@ export default function PostComposer() {
         facetId: facetId === "" ? null : facetId,
         caption,
         images,
+        // 場所のピン: ピン設定の欄が出ている場所で、利用者がピンを
+        // 置いた場合だけ、その座標を場所のピンとして投稿に残す。
+        placeLocation: showPinSection ? placePin : null,
       });
       const signed = await signTemplate(template);
       await publishEvent(signed);
+      if (showPinSection && placePin !== null) {
+        // 自分の投稿でこの場所にピンが立った。以後の表示では欄を出さない
+        // （導出の控えをその場で更新する）。
+        const adoptedPin = placePin;
+        setDerivedPins((prev) => {
+          const next = new Map(prev ?? []);
+          next.set(place.id, adoptedPin);
+          return next;
+        });
+        setPlacePin(null);
+      }
       setPhase({ status: "done" });
     } catch (error) {
       setPhase({
@@ -517,6 +581,7 @@ export default function PostComposer() {
     setPhotos([]);
     setCaption("");
     setFacetId("");
+    setPlacePin(null);
     setPhase({ status: "idle" });
   }
 
@@ -773,6 +838,56 @@ export default function PostComposer() {
             ))}
           </div>
         </>
+      )}
+
+      {showPinSection && place !== undefined && (
+        <div className="post-pin">
+          <span className="post-label">場所のピン（任意）</span>
+          <p className="post-note">
+            「{place.name}」にはまだピンがありません。ピンを置くと、この場所が地図に出るようになります。置かなければ、今回は設定されません。
+          </p>
+          {exifCandidate !== null &&
+            (placePin === null ||
+              placePin.lat !== exifCandidate.lat ||
+              placePin.lng !== exifCandidate.lng) && (
+              <p className="post-note">
+                写真の位置情報から候補があります（緯度,経度 ={" "}
+                {formatPlaceLocationValue(exifCandidate.lat, exifCandidate.lng)}）。
+                <button
+                  type="button"
+                  className="post-secondary"
+                  onClick={() => setPlacePin(exifCandidate)}
+                  disabled={working}
+                >
+                  この座標をピンにする
+                </button>
+              </p>
+            )}
+          {exifCandidate !== null &&
+            placePin !== null &&
+            placePin.lat === exifCandidate.lat &&
+            placePin.lng === exifCandidate.lng && (
+              <p className="post-note">
+                写真の位置情報の候補をピンにしています。下の地図で調整できます。
+              </p>
+            )}
+          <PlacePinPicker pin={placePin} centerHint={exifCandidate} onChange={setPlacePin} />
+          {placePin !== null ? (
+            <p className="post-note">
+              ピン（緯度,経度）: {formatPlaceLocationValue(placePin.lat, placePin.lng)}
+              <button
+                type="button"
+                className="post-secondary"
+                onClick={() => setPlacePin(null)}
+                disabled={working}
+              >
+                ピンを外す
+              </button>
+            </p>
+          ) : (
+            <p className="post-note">地図をタップするとピンを置けます。ピンはドラッグで動かせます。</p>
+          )}
+        </div>
       )}
 
       <label className="post-label" htmlFor="post-caption">

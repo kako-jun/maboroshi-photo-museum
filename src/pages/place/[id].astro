@@ -18,7 +18,6 @@ interface Props {
 }
 
 const { place } = Astro.props;
-const definition = { id: place.id, name: place.name, facets: place.facets };
 ---
 
 <!doctype html>
@@ -59,7 +58,7 @@ const definition = { id: place.id, name: place.name, facets: place.facets };
       この場所に写真を投稿する
     </a>
 
-    <PlaceDetail client:load definition={definition} />
+    <PlaceDetail client:load place={place} />
 
     <nav>
       <a class="active" href="/" aria-current="page">
