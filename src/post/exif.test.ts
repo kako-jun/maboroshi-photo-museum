@@ -201,6 +201,38 @@ describe("parseExif", () => {
     expect(parseExif(bytes).takenDate).toBeNull();
   });
 
+  it("DateTimeOriginal が解釈できなければ DateTimeDigitized へ進む", () => {
+    const bytes = exifJpeg({
+      exifIfd: [
+        asciiEntry(0x9003, "0000:00:00 00:00:00"),
+        asciiEntry(0x9004, "2010:11:03 08:00:00"),
+      ],
+    });
+    expect(parseExif(bytes).takenDate).toBe("2010-11-03");
+  });
+
+  it("Exif IFD の候補が全て解釈できなければ IFD0 の DateTime へ進む", () => {
+    const bytes = exifJpeg({
+      exifIfd: [
+        asciiEntry(0x9003, "0000:00:00 00:00:00"),
+        asciiEntry(0x9004, "not-a-date"),
+      ],
+      ifd0: [asciiEntry(0x0132, "2001:09:09 01:46:40")],
+    });
+    expect(parseExif(bytes).takenDate).toBe("2001-09-09");
+  });
+
+  it("全候補が解釈できなければ日付なしになる", () => {
+    const bytes = exifJpeg({
+      exifIfd: [
+        asciiEntry(0x9003, "0000:00:00 00:00:00"),
+        asciiEntry(0x9004, "2023:02:29 10:00:00"),
+      ],
+      ifd0: [asciiEntry(0x0132, "garbage")],
+    });
+    expect(parseExif(bytes).takenDate).toBeNull();
+  });
+
   it("分母 0 の RATIONAL が混ざっても throw せず GPS は null", () => {
     const bytes = exifJpeg({
       gpsIfd: [

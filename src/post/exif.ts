@@ -200,26 +200,25 @@ function parseTiff(bytes: Uint8Array, tiffStart: number): PhotoExif {
   if (ifd0 === null) return NO_EXIF;
 
   // 撮影日: DateTimeOriginal → DateTimeDigitized → IFD0 の DateTime の順に探す。
-  let dateTimeText: string | null = null;
+  // 候補は「文字列が読める」だけでは採用せず、有効な日付に解釈できた場合
+  // だけ採用する（"0000:00:00 00:00:00" や文字化けが書かれているカメラが
+  // あるため。解釈できなければ次の候補へ進み、全て駄目なら日付なし）。
+  let takenDate: string | null = null;
+  const tryDateCandidate = (entry: IfdEntry | undefined): void => {
+    if (takenDate !== null || entry === undefined) return;
+    const text = readAscii(reader, entry);
+    if (text !== null) takenDate = photoDateFromExifDateTime(text);
+  };
   const exifPointer = ifd0.get(TAG_EXIF_IFD);
   if (exifPointer !== undefined) {
     const pointer = readPointer(reader, exifPointer);
     const exifIfd = pointer === null ? null : readIfd(reader, pointer);
     if (exifIfd !== null) {
-      for (const tag of [TAG_DATETIME_ORIGINAL, TAG_DATETIME_DIGITIZED]) {
-        const entry = exifIfd.get(tag);
-        if (entry !== undefined) {
-          dateTimeText = readAscii(reader, entry);
-          if (dateTimeText !== null) break;
-        }
-      }
+      tryDateCandidate(exifIfd.get(TAG_DATETIME_ORIGINAL));
+      tryDateCandidate(exifIfd.get(TAG_DATETIME_DIGITIZED));
     }
   }
-  if (dateTimeText === null) {
-    const entry = ifd0.get(TAG_DATETIME);
-    if (entry !== undefined) dateTimeText = readAscii(reader, entry);
-  }
-  const takenDate = dateTimeText === null ? null : photoDateFromExifDateTime(dateTimeText);
+  tryDateCandidate(ifd0.get(TAG_DATETIME));
 
   let gps: PhotoExif["gps"] = null;
   const gpsPointer = ifd0.get(TAG_GPS_IFD);
