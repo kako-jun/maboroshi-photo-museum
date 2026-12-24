@@ -22,6 +22,8 @@ const POST: PhotoPost = {
   dateLabel: "2026年12月24日 10:30",
   caption: "ダイエーの屋上から",
   imageUrls: ["https://example.com/daiei.jpg"],
+  takenDates: [null],
+  takenLabel: null,
 };
 
 const POST_FIRST: PhotoPost = {
@@ -29,6 +31,8 @@ const POST_FIRST: PhotoPost = {
   id: "id-first",
   caption: "1回目の結果",
   imageUrls: ["https://example.com/first.jpg"],
+  takenDates: [null],
+  takenLabel: null,
 };
 
 const POST_SECOND: PhotoPost = {
@@ -36,6 +40,8 @@ const POST_SECOND: PhotoPost = {
   id: "id-second",
   caption: "2回目の結果",
   imageUrls: ["https://example.com/second.jpg"],
+  takenDates: [null],
+  takenLabel: null,
 };
 
 // 応答のタイミングをテスト側で制御するための遅延 Promise。

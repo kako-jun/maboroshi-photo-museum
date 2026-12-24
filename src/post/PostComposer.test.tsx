@@ -5,6 +5,7 @@ import { hasStoredKey } from "../nostr/keys.ts";
 import { uploadImage } from "../nostr/upload.ts";
 import type { NostrEvent } from "../nostr/types.ts";
 import { probeImageFile } from "./apply-face-mask.ts";
+import { readPhotoExif } from "./exif.ts";
 import PostComposer from "./PostComposer.tsx";
 import { preprocessImage, type PreprocessOptions } from "./preprocess.ts";
 
@@ -44,10 +45,17 @@ vi.mock("./apply-face-mask.ts", () => ({
   applyFaceMaskToFile: vi.fn(async (file: File) => file),
 }));
 
+// EXIF 読み取りも差し替える。既定は「EXIF なし」。読み取りそのものの
+// 正しさは post/exif.test.ts の責務。
+vi.mock("./exif.ts", () => ({
+  readPhotoExif: vi.fn(async () => ({ takenDate: null, gps: null })),
+}));
+
 const publishMock = vi.mocked(publishEvent);
 const uploadMock = vi.mocked(uploadImage);
 const preprocessMock = vi.mocked(preprocessImage);
 const probeMock = vi.mocked(probeImageFile);
+const exifMock = vi.mocked(readPhotoExif);
 
 function storeDummyKey() {
   // 値はダミー（0x01..0x20 の hex）。署名の検証は keys.test.ts の責務。
@@ -71,6 +79,8 @@ describe("PostComposer", () => {
     preprocessMock.mockClear();
     probeMock.mockClear();
     probeMock.mockResolvedValue({ width: 100, height: 80, faces: [] });
+    exifMock.mockClear();
+    exifMock.mockResolvedValue({ takenDate: null, gps: null });
     URL.createObjectURL = vi.fn(() => "blob:preview");
     URL.revokeObjectURL = vi.fn(() => {});
   });
@@ -572,6 +582,126 @@ describe("PostComposer", () => {
     });
     expect(uploadMock).toHaveBeenCalledTimes(1);
     expect(publishMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("EXIF に日付があれば撮影日の初期値として採用され、投稿すると imeta の taken に載る", async () => {
+    storeDummyKey();
+    exifMock.mockResolvedValue({ takenDate: "1995-05-01", gps: null });
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+
+    const dateInput = screen.getByLabelText("写真 1 の撮影日") as HTMLInputElement;
+    await waitFor(() => {
+      expect(dateInput.value).toBe("1995-05-01");
+    });
+    expect(screen.getByText("EXIF の日付を使っています。")).toBeInTheDocument();
+
+    await waitForDetectionDone();
+    fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    const published = publishMock.mock.calls[0]?.[0] as NostrEvent;
+    expect(published.tags).toContainEqual([
+      "imeta",
+      "url https://image.nostr.build/uploaded.jpg",
+      "m image/jpeg",
+      "taken 1995-05-01",
+    ]);
+  });
+
+  it("撮影日を手入力すると、その日付で投稿される（EXIF が無くても付けられる）", async () => {
+    storeDummyKey();
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+
+    const dateInput = screen.getByLabelText("写真 1 の撮影日") as HTMLInputElement;
+    expect(dateInput.value).toBe("");
+    fireEvent.change(dateInput, { target: { value: "1998-10-31" } });
+    expect(dateInput.value).toBe("1998-10-31");
+
+    await waitForDetectionDone();
+    fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    const published = publishMock.mock.calls[0]?.[0] as NostrEvent;
+    expect(published.tags).toContainEqual([
+      "imeta",
+      "url https://image.nostr.build/uploaded.jpg",
+      "m image/jpeg",
+      "taken 1998-10-31",
+    ]);
+  });
+
+  it("撮影日を空にすると taken は付かない（必須ではない）", async () => {
+    storeDummyKey();
+    exifMock.mockResolvedValue({ takenDate: "1995-05-01", gps: null });
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+
+    const dateInput = screen.getByLabelText("写真 1 の撮影日") as HTMLInputElement;
+    await waitFor(() => {
+      expect(dateInput.value).toBe("1995-05-01");
+    });
+    fireEvent.change(dateInput, { target: { value: "" } });
+    expect(dateInput.value).toBe("");
+
+    await waitForDetectionDone();
+    fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    const published = publishMock.mock.calls[0]?.[0] as NostrEvent;
+    expect(published.tags).toContainEqual([
+      "imeta",
+      "url https://image.nostr.build/uploaded.jpg",
+      "m image/jpeg",
+    ]);
+  });
+
+  it("EXIF の到着前に手入力したら上書きされず、ボタンで EXIF の日付に切り替えられる", async () => {
+    storeDummyKey();
+    let resolveExif: ((exif: { takenDate: string | null; gps: null }) => void) | undefined;
+    exifMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveExif = resolve;
+        }),
+    );
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+
+    const dateInput = screen.getByLabelText("写真 1 の撮影日") as HTMLInputElement;
+    fireEvent.change(dateInput, { target: { value: "2000-01-01" } });
+    expect(dateInput.value).toBe("2000-01-01");
+
+    // EXIF が遅れて届いても、手入力した日付は上書きされない。
+    resolveExif?.({ takenDate: "1995-05-01", gps: null });
+    const useExif = await screen.findByRole("button", {
+      name: "EXIF の日付（1995年5月1日）を使う",
+    });
+    expect(dateInput.value).toBe("2000-01-01");
+
+    fireEvent.click(useExif);
+    expect(dateInput.value).toBe("1995-05-01");
+    expect(screen.getByText("EXIF の日付を使っています。")).toBeInTheDocument();
   });
 
   it("publish に失敗したらエラーを出し、フォームは残る", async () => {

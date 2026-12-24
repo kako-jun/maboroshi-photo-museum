@@ -169,6 +169,56 @@ describe("parsePhotoPost", () => {
     const post = parsePhotoPost(event({ content: "https://example.com/only.jpg" }));
     expect(post?.caption).toBe("");
   });
+
+  it("imeta の taken から写真ごとの撮影日を取り、メタ行用のまとめを作る", () => {
+    const post = parsePhotoPost(
+      event({
+        tags: [
+          ["imeta", "url https://example.com/a.jpg", "m image/jpeg", "taken 1995-05-01"],
+          ["imeta", "url https://example.com/b.jpg", "taken 1998-10-31"],
+          ["imeta", "url https://example.com/c.jpg"],
+        ],
+        content: "写真3枚",
+      }),
+    );
+    expect(post?.imageUrls).toEqual([
+      "https://example.com/a.jpg",
+      "https://example.com/b.jpg",
+      "https://example.com/c.jpg",
+    ]);
+    expect(post?.takenDates).toEqual(["1995-05-01", "1998-10-31", null]);
+    expect(post?.takenLabel).toBe("撮影 1995年5月1日、1998年10月31日");
+  });
+
+  it("同じ撮影日はまとめで1回だけ出す", () => {
+    const post = parsePhotoPost(
+      event({
+        tags: [
+          ["imeta", "url https://example.com/a.jpg", "taken 1995-05-01"],
+          ["imeta", "url https://example.com/b.jpg", "taken 1995-05-01"],
+        ],
+        content: "",
+      }),
+    );
+    expect(post?.takenLabel).toBe("撮影 1995年5月1日");
+  });
+
+  it("不正な taken は日付なしとして扱う", () => {
+    const post = parsePhotoPost(
+      event({
+        tags: [["imeta", "url https://example.com/a.jpg", "taken 2023-02-29"]],
+        content: "",
+      }),
+    );
+    expect(post?.takenDates).toEqual([null]);
+    expect(post?.takenLabel).toBeNull();
+  });
+
+  it("imeta が無く本文 URL から取る場合は撮影日なし", () => {
+    const post = parsePhotoPost(event({ content: "https://example.com/only.jpg" }));
+    expect(post?.takenDates).toEqual([null]);
+    expect(post?.takenLabel).toBeNull();
+  });
 });
 
 describe("firstTagValue", () => {

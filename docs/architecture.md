@@ -103,6 +103,15 @@ src/
   - 土台の取り出し（`resolveLatestProfileContent`）の最新判定は `created_at` 最大、同点の場合はイベント id の辞書順で大きい方を採る決定的タイブレーク（入力順に左右されない）。
   - 公開する kind 0 の雛形は `src/nostr/events.ts` の `buildProfileTemplate` で、タグは付けない（写真投稿用の自動タグ `t`／`client` は kind 0 には載せない）。署名・公開は既存の経路（`signTemplate`／`publishEvent`）を通る。
 
+## 写真の日付（スライス15、2026-12-24）
+
+- **決定（kako、2026-12-24）**: 日付は**写真ごと**に付き、**必須ではない**。**時刻はなし**（日付だけ。EXIF の時刻部分は読み捨てて保持しない）。座標は場所に付くもので、写真には付けない。
+- EXIF は写真を選んだ時点で、再エンコード（退色復活・顔マスクの JPEG 化で EXIF が消える）**前に原本から読む**。読むのは撮影日（DateTimeOriginal 等）の日付部分と GPS。日付があれば投稿画面の撮影日欄の初期値として採用し、利用者は変更・削除できる（空のまま投稿してよい）。読み取りの成否で投稿は止めない。
+- 保存形式: 投稿イベントの imeta（NIP-92）に `taken <YYYY-MM-DD>` として写真ごとに載せる。正本形式と検証は `src/nostr/photo-date.ts`（`isValidPhotoDate`、実在しない日付は不可）、EXIF 日時文字列からの日付抽出も同ファイル（`photoDateFromExifDateTime`）。イベント構築（`src/nostr/events.ts`）は検証を通った日付だけを載せる（不正な日付は保存しない）。
+- 読み取り側: `src/browse/parse.ts` が imeta の taken を写真ごとの `takenDates` と、メタ行表示用の `takenLabel`（「撮影 1995年5月1日」）に変換し、各カード（フィード・場所ページ・探す・わたしページ）のメタ行に出す。不正な taken は日付なしとして扱う。
+- GPS は読み取り関数（`src/post/exif.ts` の `parseExif` が緯度経度まで返す）だけ用意し、このスライスでは保存も表示もしない。次スライス（場所のピン設定）で、場所のピンの候補提示に使う。
+- 実装の置き場: EXIF のバイト列パースは `src/post/exif.ts`（JPEG の APP1 のみ対応、壊れた入力でも throw しない純粋関数＋ File アダプタ `readPhotoExif`）。HEIC 等の他形式では日付なしに倒れる。
+
 ## 上層（AI再現／3D／VR）の切り分け
 
 - AI着色・多角写真からの三面図/3Dモデル生成・VR化は、土台とは別の重い処理層。**後付けの後段パイプライン**として分離し、0段の薄い土台を汚さない。

@@ -116,6 +116,7 @@ export default function SearchPage() {
                     {post.caption !== "" && <p className="feed-caption">{post.caption}</p>}
                     <p className="feed-meta">
                       {post.authorLabel} ／ {post.dateLabel}
+                      {post.takenLabel !== null && <> ／ {post.takenLabel}</>}
                     </p>
                   </article>
                 ))}

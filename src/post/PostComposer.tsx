@@ -19,12 +19,19 @@
 // 「退色復活 → 顔マスク」の順で焼き込んだ画像をアップロードする。
 // 検出が終わっていない写真がある間は投稿できない（検出結果を見る前に
 // マスク無しで公開してしまう事故を防ぐため。ボタン無効化と送信ガードの両方）。
+//
+// 写真の日付（スライス15）: 写真ごとに撮影日（任意・時刻なし）を付けられる。
+// 選択直後に原本から EXIF を読み（post/exif.ts。再エンコード後は消えるため
+// 選択時点が唯一の機会）、日付があれば初期値として採用する。利用者は
+// 日付欄で変更・削除でき、空のまま投稿してもよい。採用した日付は
+// imeta の taken（YYYY-MM-DD）として写真ごとに保存される。
 
 import { useEffect, useRef, useState } from "react";
-import { shortPubkey } from "../browse/parse.ts";
+import { formatTakenDate, shortPubkey } from "../browse/parse.ts";
 import { PLACES, findPlace } from "../data/places.ts";
 import { publishEvent } from "../nostr/client.ts";
 import { buildPhotoPostTemplate, type PostImage } from "../nostr/events.ts";
+import { isValidPhotoDate } from "../nostr/photo-date.ts";
 import {
   getPublicKeyHex,
   hasStoredKey,
@@ -35,6 +42,7 @@ import { uploadImage } from "../nostr/upload.ts";
 import type { FaceRect } from "../revive/face-mask.ts";
 import { clipRectToImage } from "../revive/face-mask.ts";
 import { probeImageFile } from "./apply-face-mask.ts";
+import { readPhotoExif } from "./exif.ts";
 import { KeySetup, NsecBackup, useNip07Available } from "./KeySetup.tsx";
 import { preprocessImage } from "./preprocess.ts";
 
@@ -66,6 +74,12 @@ interface SelectedPhoto {
   maskSize: { width: number; height: number } | null;
   /** 顔検出の進み具合。unavailable は FaceDetector が使えない環境。 */
   detectState: "running" | "done" | "unavailable" | "failed";
+  /** EXIF から読めた撮影日（"YYYY-MM-DD"）。読めなかった・読み取り前は null。 */
+  exifDate: string | null;
+  /** 投稿に付ける撮影日（"YYYY-MM-DD"）。空文字は付けない（任意項目）。 */
+  takenDate: string;
+  /** 利用者が日付欄を手で変えたか。EXIF の到着で上書きしないための印。 */
+  dateEdited: boolean;
 }
 
 type Phase =
@@ -299,11 +313,61 @@ export default function PostComposer() {
       maskBoxes: [],
       maskSize: null,
       detectState: "running",
+      exifDate: null,
+      takenDate: "",
+      dateEdited: false,
     }));
-    if (added.length > 0) {
-      setPhotos((prev) => [...prev, ...added]);
-      setPhase({ status: "idle" });
+    if (added.length === 0) return;
+    setPhotos((prev) => [...prev, ...added]);
+    setPhase({ status: "idle" });
+    // EXIF は再エンコード（退色復活・顔マスク）で消えるため、原本から
+    // 選択直後に読む。撮影日があれば初期値として採用する（利用者が先に
+    // 手入力していたら上書きしない）。日付は任意項目なので、読み取りの
+    // 成否で投稿は止めない（顔検出のような送信ガードは付けない）。
+    for (const target of added) {
+      readPhotoExif(target.file)
+        .then((exif) => {
+          if (!mountedRef.current || exif.takenDate === null) return;
+          const exifDate = exif.takenDate;
+          setPhotos((prev) =>
+            prev.map((p) => {
+              if (p.previewUrl !== target.previewUrl) return p;
+              return {
+                ...p,
+                exifDate,
+                takenDate: p.dateEdited ? p.takenDate : exifDate,
+              };
+            }),
+          );
+        })
+        .catch(() => {
+          // readPhotoExif は throw しない設計だが、念のため握る。
+        });
     }
+  }
+
+  function handleDateChange(index: number, value: string) {
+    setPhotos((prev) =>
+      prev.map((p, i) =>
+        i === index
+          ? {
+              ...p,
+              takenDate: value === "" || isValidPhotoDate(value) ? value : p.takenDate,
+              dateEdited: true,
+            }
+          : p,
+      ),
+    );
+  }
+
+  function handleUseExifDate(index: number) {
+    setPhotos((prev) =>
+      prev.map((p, i) =>
+        i === index && p.exifDate !== null
+          ? { ...p, takenDate: p.exifDate, dateEdited: true }
+          : p,
+      ),
+    );
   }
 
   function handleRemovePhoto(index: number) {
@@ -417,7 +481,12 @@ export default function PostComposer() {
           processed = await preprocessImage(processed, { faceMaskRects: enabledRects });
         }
         const uploaded = await uploadImage(processed);
-        images.push({ url: uploaded.url, mime: uploaded.mime === "" ? undefined : uploaded.mime });
+        images.push({
+          url: uploaded.url,
+          mime: uploaded.mime === "" ? undefined : uploaded.mime,
+          // 撮影日は任意項目。検証を通った日付だけを載せる（不正値は保存しない）。
+          date: isValidPhotoDate(photo.takenDate) ? photo.takenDate : undefined,
+        });
       }
       setPhase({ status: "working", label: "投稿を公開しています…" });
       const template = buildPhotoPostTemplate({
@@ -549,6 +618,9 @@ export default function PostComposer() {
             顔マスクは、写っている人の顔にモザイクをかける処理です（既定で有効）。
             検出された顔は最初からマスクされ、同意のある顔などは枠ごとに外せます。
           </p>
+          <p className="post-note">
+            撮影日は写真ごとに付けられます（任意）。写真の EXIF に日付があれば取り込みますが、時刻は記録しません。
+          </p>
           <div className="post-photos">
             {photos.map((photo, index) => (
               <div className="post-photo" key={photo.previewUrl}>
@@ -596,6 +668,33 @@ export default function PostComposer() {
                   />
                   退色復活
                 </label>
+                <div className="post-date">
+                  <label className="post-label" htmlFor={`post-date-${index}`}>
+                    撮影日（任意）
+                  </label>
+                  <input
+                    id={`post-date-${index}`}
+                    type="date"
+                    className="post-date-input"
+                    value={photo.takenDate}
+                    onChange={(e) => handleDateChange(index, e.target.value)}
+                    disabled={working}
+                    aria-label={`写真 ${index + 1} の撮影日`}
+                  />
+                  {photo.exifDate !== null && photo.takenDate !== photo.exifDate && (
+                    <button
+                      type="button"
+                      className="post-secondary post-date-exif"
+                      onClick={() => handleUseExifDate(index)}
+                      disabled={working}
+                    >
+                      EXIF の日付（{formatTakenDate(photo.exifDate)}）を使う
+                    </button>
+                  )}
+                  {photo.exifDate !== null && photo.takenDate === photo.exifDate && (
+                    <p className="post-note">EXIF の日付を使っています。</p>
+                  )}
+                </div>
                 <div className="post-mask">
                   <label className="post-revive-toggle">
                     <input

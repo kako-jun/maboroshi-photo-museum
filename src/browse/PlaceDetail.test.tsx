@@ -31,6 +31,8 @@ const POST: PhotoPost = {
   dateLabel: "2026年12月24日 10:30",
   caption: "閉店した駅前食堂",
   imageUrls: ["https://example.com/shop.jpg"],
+  takenDates: [null],
+  takenLabel: null,
 };
 
 function meta(id: string, facetId: string): PhotoMeta {

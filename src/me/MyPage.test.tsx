@@ -16,7 +16,7 @@ vi.mock("../browse/profiles.ts", () => ({
   saveDisplayName: saveDisplayNameMock,
 }));
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { nip19 } from "nostr-tools";
 import { getPublicKey } from "nostr-tools/pure";
 import { bytesToHex } from "nostr-tools/utils";
@@ -48,6 +48,8 @@ const POST: PhotoPost = {
   dateLabel: "2026年12月24日 10:30",
   caption: "閉店した駅前食堂",
   imageUrls: ["https://example.com/shop.jpg"],
+  takenDates: [null],
+  takenLabel: null,
 };
 
 function storeLocalKey() {
@@ -129,7 +131,12 @@ describe("MyPage", () => {
     storeLocalKey();
     loadAuthorNamesMock.mockResolvedValue(new Map([[FIXED_PUBKEY, "まぼろし太郎"]]));
     render(<MyPage />);
-    expect(await screen.findByLabelText("表示名を設定する")).toHaveValue("まぼろし太郎");
+    const input = await screen.findByLabelText("表示名を設定する");
+    // 初期値は名前の取得が終わってから入るため、入るまで待ってから検証する
+    // （待たずに検証すると、取得完了前の一瞬の空値を掴む競合になる）。
+    await waitFor(() => {
+      expect(input).toHaveValue("まぼろし太郎");
+    });
   });
 
   it("表示名を保存すると saveDisplayName が呼ばれ、成功表示とともに画面の表示名が更新される", async () => {
