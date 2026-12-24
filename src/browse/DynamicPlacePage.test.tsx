@@ -76,8 +76,10 @@ describe("DynamicPlacePage", () => {
   it("取得失敗時は再読み込みできる失敗表示を出す", async () => {
     loadMergedPlacesMock.mockRejectedValue(new Error("no relay reachable"));
     window.history.replaceState(null, "", `/place/?id=${ADDED_PLACE.id}`);
-    render(<DynamicPlacePage />);
+    const { container } = render(<DynamicPlacePage />);
     expect(await screen.findByText(/場所を読み込めませんでした/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "もう一度読み込む" })).toBeInTheDocument();
+    // 骨組みは残らない（スライス25）
+    expect(container.querySelectorAll(".skel")).toHaveLength(0);
   });
 });

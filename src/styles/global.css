@@ -391,21 +391,17 @@ a.card {
 /* 骨組みは「最終表示と同じ高さの箱を先に確保する」のが作法（スライス21）。
    読み込み中の一時的な文言（「集めています…」等）は出さず、実データに
    差し替わっても下の要素が動かないようにする。flex の子になる骨組みは
-   実テキストの行ボックス（1.5em）と同じ高さにして、行の高さを一致させる。 */
+   実テキストの行ボックス（1.5em）と同じ高さにして、行の高さを一致させる。
+   骨組みは読み込み中だけに出し、取得に失敗したら確保した箱の中で失敗表示
+   （文＋再試行ボタン）に切り替える（スライス25）。骨組みの形は実物の形に
+   即した矩形ベース（バー・角丸の四角）にし、円を横一列に並べない
+   （四連リングのロゴに見えるため。スライス25）。 */
 .skel-meta {
   width: 84px;
   height: 1.5em;
 }
-/* 場所カードの骨組み（名前・時代メモはブロック内の棒にし、行ボックスは
-   ラッパーが保つ。協力の行は flex なので 1.5em で実テキストと揃える） */
-.skel-name {
-  width: 55%;
-  height: 14px;
-}
-.skel-sub {
-  width: 40%;
-  height: 11px;
-}
+/* 場所カードの骨組み（名前・時代メモは定義の実データをそのまま出し、
+   数値の行だけを棒にする。協力の行は flex なので 1.5em で実テキストと揃える） */
 .skel-coop {
   width: 96px;
   height: 1.5em;
@@ -418,12 +414,13 @@ a.card {
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.16);
 }
-/* 場所一覧の失敗表示の箱。場所追加導線（.add-place-entry）と高さを揃え、
-   読み込み中→失敗→実データで箱の高さが変わらないようにする。 */
+/* 場所一覧の失敗表示の箱（スライス25）。骨組みは読み込み中だけに出し、
+   取得に失敗したらこの箱に切り替える。高さは読み込み中の並び（骨組み
+   カード＋追加導線の箱）と揃えるため、PlaceCards が場所の数から算出した
+   min-height を inline で指定する。 */
 .place-list-error-box {
   margin: 0 16px 12px;
   padding: 14px 16px;
-  min-height: 134px;
 }
 .place-list-error-box p {
   font-size: 14px;
@@ -450,9 +447,15 @@ a.card {
   margin-bottom: 10px;
   border-bottom: 2px solid rgba(255, 255, 255, 0.18);
 }
-/* 要約行の骨組みの顔（実バッジと同じ 26px の丸） */
+/* 要約行の骨組みの顔。実バッジは丸だが、骨組みで丸を横一列に並べると
+   四連リングのロゴに見えるため、角丸の四角にする（スライス25）。
+   寸法（26px）と重なりは .log-summary .faces span の実バッジと揃える。 */
 .skel-face {
   background: rgba(255, 255, 255, 0.16);
+}
+.log-summary .faces .skel-face {
+  border: none;
+  border-radius: 6px;
 }
 .log-summary .faces {
   display: flex;
@@ -486,8 +489,9 @@ a.card {
 }
 
 /* トップの場所一覧の末尾の場所追加導線（PlaceCards 島）。
-   min-height は失敗表示の箱（.place-list-error-box）と揃え、状態が
-   切り替わっても末尾の箱の高さが変わらないようにする（スライス21）。 */
+   min-height 134px は、失敗表示の箱の高さの算出（PlaceCards 側の実測の
+   内訳）にも使う。状態が切り替わっても末尾の箱の高さが変わらないように
+   する（スライス21・25）。 */
 .add-place-entry {
   margin: 0 16px 12px;
   padding: 14px 16px;
@@ -514,6 +518,13 @@ a.card {
    ため廃止した（スライス23）。行頭記号は付けない。 */
 .log .row b {
   color: var(--gold);
+}
+/* 活動ログの失敗表示（スライス25）。取得に失敗したら骨組みはやめ、
+   窓の中で文と再試行ボタンで伝える（高さは .log の min-height が保つ）。 */
+.log-note {
+  margin: 0 0 10px;
+  line-height: 1.8;
+  color: var(--sub);
 }
 
 /* 場所ページ（実ゲージ＋その場所の写真）。React 島（PlaceDetail）が描く。

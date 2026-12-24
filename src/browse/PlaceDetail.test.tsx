@@ -16,7 +16,7 @@ vi.mock("./PlaceMiniMap.tsx", () => ({
   ),
 }));
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Place } from "../data/places.ts";
 import type { PhotoMeta } from "../state/gauge.ts";
@@ -76,14 +76,62 @@ describe("PlaceDetail", () => {
     expect(screen.getByLabelText("南面：まだ集まっていません")).toBeInTheDocument();
   });
 
-  it("取得失敗なら失敗表示と再読み込みボタンを出す", async () => {
+  it("取得失敗なら骨組みをやめて失敗表示と再読み込みボタンを出す", async () => {
     loadPlacePostsMock.mockRejectedValue(new Error("no relay reachable"));
     const { container } = render(<PlaceDetail place={DEFINITION} />);
     expect(await screen.findByText(/写真を読み込めませんでした/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "もう一度読み込む" })).toBeInTheDocument();
-    // 失敗時も骨組みと予約箱で高さを確保する（下が動かない）
-    expect(container.querySelector(".place-gauge")).not.toBeNull();
-    expect(container.querySelector(".feed-reserve")).not.toBeNull();
+    // 失敗時は骨組み（ゲージの箱・写真領域の予約箱）を残さず、失敗表示の
+    // 箱に切り替える（高さは読み込み中の実測で確保する。スライス25）
+    expect(container.querySelectorAll(".skel")).toHaveLength(0);
+    expect(container.querySelector(".place-gauge")).toBeNull();
+    expect(container.querySelector(".feed-reserve")).toBeNull();
+    expect(container.querySelector(".place-detail-error")).not.toBeNull();
+  });
+
+  it("フォント読み込み完了後に測り直した高さで失敗表示の箱を確保する", async () => {
+    // Webフォントの確定で折り返しが変わり骨組みの高さが変わるケースを、
+    // offsetHeight の差し替えと fonts.ready の手動解決で再現する。
+    let resolveFonts!: () => void;
+    const fontsReady = new Promise<void>((resolve) => {
+      resolveFonts = resolve;
+    });
+    const originalFonts = document.fonts;
+    Object.defineProperty(document, "fonts", {
+      value: { ready: fontsReady },
+      configurable: true,
+    });
+    let height = 100;
+    const offsetSpy = vi
+      .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+      .mockImplementation(() => height);
+    let rejectFetch!: (error: Error) => void;
+    loadPlacePostsMock.mockReturnValue(
+      new Promise((_, reject) => {
+        rejectFetch = reject;
+      }),
+    );
+    try {
+      const { container } = render(<PlaceDetail place={DEFINITION} />);
+      // マウント直後は 100px で測られる。フォント確定で高さが変わった
+      // 想定にして fonts.ready を解決すると、測り直されて 140px になる。
+      height = 140;
+      await act(async () => {
+        resolveFonts();
+      });
+      await act(async () => {
+        rejectFetch(new Error("no relay reachable"));
+      });
+      expect(await screen.findByText(/写真を読み込めませんでした/)).toBeInTheDocument();
+      const errorBox = container.querySelector<HTMLElement>(".place-detail-error");
+      expect(errorBox?.style.minHeight).toBe("140px");
+    } finally {
+      offsetSpy.mockRestore();
+      Object.defineProperty(document, "fonts", {
+        value: originalFonts,
+        configurable: true,
+      });
+    }
   });
 
   it("再読み込みボタンで取得を再実行し、成功すれば写真を出す", async () => {

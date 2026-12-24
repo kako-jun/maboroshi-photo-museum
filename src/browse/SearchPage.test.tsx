@@ -182,8 +182,9 @@ describe("SearchPage", () => {
     const { container } = render(<SearchPage />);
     searchFor(container, "ダイエー");
     const button = await screen.findByRole("button", { name: "もう一度探す" });
-    // 失敗しても場所の結果は残る。
+    // 失敗しても場所の結果は残る。投稿欄は骨組みでなく失敗表示になっている。
     expect(screen.getByRole("link", { name: /金沢・ダイエー跡/ })).toBeInTheDocument();
+    expect(container.querySelectorAll(".skel")).toHaveLength(0);
     fireEvent.click(button);
     const img = await screen.findByRole("img");
     expect(img).toHaveAttribute("src", "https://example.com/daiei.jpg");

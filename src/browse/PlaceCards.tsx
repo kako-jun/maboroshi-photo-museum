@@ -2,8 +2,9 @@
 // 全場所ぶんの写真投稿をまとめて取得し、場所ごとの復元ゲージ（実投稿から算出）と
 // 協力の様子（みんなで集めた面・協力者数・最新の寄せ手）をカードで出す。
 // 読み込み中は実カードと同じ構造の骨組み（協力の行・末尾の追加導線まで含む）を
-// 出し、取得失敗時は骨組みを残したまま末尾の箱で失敗を伝える。どの状態でも
-// 全体の高さが変わらず、下の要素が動かないようにする（スライス21）。
+// 出す。取得に失敗したら骨組みはやめ、読み込み中の並びと同じ高さの箱で
+// 失敗を伝える（骨組みのままだと「まだ読み込み中」に見えるため。スライス25）。
+// どの状態でも全体の高さが変わらず、下の要素が動かないようにする（スライス21）。
 // 場所の一覧は「組み込み定義＋定義イベント」の統合（place-feed の
 // loadAllPlaceDataShared が同じ取得から返す）で、利用者が追加した場所も
 // カードに出る。一覧の末尾には場所の追加導線（AddPlaceForm）を置く。
@@ -20,6 +21,13 @@ import { loadAllPlaceDataShared, type AllPlaceData, type PlacePosts } from "./pl
 import { placePageHref } from "./place-definitions.ts";
 
 const EMPTY_POSTS: PlacePosts = { posts: [], metas: [] };
+
+// 失敗表示の箱の高さ（スライス25）。読み込み中の並び（骨組みカード＋末尾の
+// 追加導線の箱）と同じ高さを確保し、失敗に切り替わっても下が動かないように
+// する。実測（390px幅・実フォント）: 骨組みカードは 165.5px＋下の余白 12px、
+// 末尾の追加導線の箱は 134px。
+const SKELETON_CARD_PITCH_PX = 177.5;
+const ADD_PLACE_ENTRY_HEIGHT_PX = 134;
 
 type CardsState =
   | { status: "loading" }
@@ -57,7 +65,7 @@ export default function PlaceCards({ places }: { places: readonly Place[] }) {
       <>
         <h2 className="place-list-title">最近集まっている場所</h2>
         {places.map((place) => (
-          <SkeletonPlaceCard key={place.id} place={place} named />
+          <SkeletonPlaceCard key={place.id} place={place} />
         ))}
         <div className="win add-place-entry" aria-hidden="true">
           <p className="add-place-lead">
@@ -70,13 +78,17 @@ export default function PlaceCards({ places }: { places: readonly Place[] }) {
   }
 
   if (state.status === "error") {
+    // 取得に失敗したら骨組みはやめ、読み込み中の並びと同じ高さの箱で
+    // 失敗を伝える（スライス25）。
     return (
       <>
         <h2 className="place-list-title">最近集まっている場所</h2>
-        {places.map((place) => (
-          <SkeletonPlaceCard key={place.id} />
-        ))}
-        <div className="win place-list-error-box">
+        <div
+          className="win place-list-error-box"
+          style={{
+            minHeight: places.length * SKELETON_CARD_PITCH_PX + ADD_PLACE_ENTRY_HEIGHT_PX,
+          }}
+        >
           <p>場所の集まり具合を読み込めませんでした。通信状態を確認して、もう一度お試しください。</p>
           <button type="button" className="feed-retry" onClick={() => setAttempt((n) => n + 1)}>
             もう一度読み込む
@@ -134,19 +146,16 @@ export default function PlaceCards({ places }: { places: readonly Place[] }) {
 /**
  * 実カードと同じ構造の骨組み（スライス21）。名前・時代メモ・ゲージの溝・
  * 数値の行・協力の行まで実カードと同じ箱で作り、差し替えても高さが変わらない
- * ようにする。named のときは定義にある名前と時代メモ（実データ）を見せ、
- * そうでないとき（取得失敗時）は名前も棒だけにする。
+ * ようにする。名前と時代メモは定義にある実データなのでそのまま見せ、
+ * 数値の代わりだけを棒にする。骨組みは読み込み中だけに出す（取得失敗時は
+ * 失敗表示に切り替える。スライス25）。
  */
-function SkeletonPlaceCard({ place, named = false }: { place?: Place; named?: boolean }) {
+function SkeletonPlaceCard({ place }: { place: Place }) {
   return (
     <div className="card" aria-hidden="true">
       <div className="info">
-        <div className="name">
-          {named && place !== undefined ? place.name : <span className="skel skel-name" />}
-        </div>
-        <div className="sub">
-          {named && place !== undefined ? place.eraNote : <span className="skel skel-sub" />}
-        </div>
+        <div className="name">{place.name}</div>
+        <div className="sub">{place.eraNote}</div>
         <div className="bar" />
         <div className="meta">
           <span className="skel skel-meta" />
