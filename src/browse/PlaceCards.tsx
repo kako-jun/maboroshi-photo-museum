@@ -24,10 +24,12 @@ const EMPTY_POSTS: PlacePosts = { posts: [] };
 
 // 失敗表示の箱の高さ（スライス25）。読み込み中の並び（骨組みカード＋末尾の
 // 追加導線の箱）と同じ高さを確保し、失敗に切り替わっても下が動かないように
-// する。実測（390px幅・実フォント）: 骨組みカードは 149.5px＋下の余白 12px、
-// 末尾の追加導線の箱は 134px。カードの高さはスライス21時点の実測 165.5px
-// から、スライス26で外したバーの高さ（16px）を引いた値。
-const SKELETON_CARD_PITCH_PX = 161.5;
+// する。実測（390px幅・M PLUS Rounded 1c）: 骨組みカードは 142.5px＋下の
+// 余白 12px、末尾の追加導線の箱は 134px。カードの高さはスライス27の
+// フォント変更（Zen Maru Gothic → M PLUS Rounded 1c）に合わせて再実測した
+// （変更前の実測は 149.5px で、そのままだと失敗表示が読み込み中の並びより
+// カード1枚あたり 7px 高くなっていた）。
+const SKELETON_CARD_PITCH_PX = 154.5;
 const ADD_PLACE_ENTRY_HEIGHT_PX = 134;
 
 type CardsState =
