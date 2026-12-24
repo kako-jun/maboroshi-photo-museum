@@ -16,7 +16,7 @@ vi.mock("../browse/profiles.ts", () => ({
   saveDisplayName: saveDisplayNameMock,
 }));
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { nip19 } from "nostr-tools";
 import { getPublicKey } from "nostr-tools/pure";
 import { bytesToHex } from "nostr-tools/utils";
@@ -137,6 +137,68 @@ describe("MyPage", () => {
     await waitFor(() => {
       expect(input).toHaveValue("まぼろし太郎");
     });
+  });
+
+  // スライス39のレビュー指摘（nit）: 取得は EOSE 待ちで最長15秒かかるため、
+  // その間に利用者が入力を始めると、遅れて届いた取得結果が編集中の下書きを
+  // 消してしまう窓がある。下書きは守り、確定表示だけ取得結果で更新する。
+  it("自分の名前の取得が遅れている間に入力を始めたら、届いた取得結果で下書きを上書きしない", async () => {
+    storeLocalKey();
+    let resolveName: (value: string | null) => void = () => {};
+    loadOwnDisplayNameMock.mockImplementation(
+      () =>
+        new Promise<string | null>((resolve) => {
+          resolveName = resolve;
+        }),
+    );
+    render(<MyPage />);
+    const input = await screen.findByLabelText("表示名を設定する");
+    fireEvent.change(input, { target: { value: "書きかけの名前" } });
+    await act(async () => {
+      resolveName("まぼろし太郎");
+    });
+    // 下書きは利用者が書きかけたもののまま残る。
+    expect(input).toHaveValue("書きかけの名前");
+    // 確定表示の「あなたの表示名」は取得結果で更新される。
+    expect(screen.getByText("あなたの表示名")).toBeInTheDocument();
+    expect(screen.getByText("まぼろし太郎")).toBeInTheDocument();
+  });
+
+  it("入力を始めたあと下書きを空に戻しても、届いた取得結果で下書きを上書きしない", async () => {
+    storeLocalKey();
+    let resolveName: (value: string | null) => void = () => {};
+    loadOwnDisplayNameMock.mockImplementation(
+      () =>
+        new Promise<string | null>((resolve) => {
+          resolveName = resolve;
+        }),
+    );
+    render(<MyPage />);
+    const input = await screen.findByLabelText("表示名を設定する");
+    fireEvent.change(input, { target: { value: "いったん書いた名前" } });
+    fireEvent.change(input, { target: { value: "" } });
+    await act(async () => {
+      resolveName("まぼろし太郎");
+    });
+    // 一度でも入力を始めたら、値が初期状態（空）に戻っていても下書きは守る。
+    expect(input).toHaveValue("");
+  });
+
+  it("入力を始めていなければ、遅れて届いた取得結果が下書きの初期値になる", async () => {
+    storeLocalKey();
+    let resolveName: (value: string | null) => void = () => {};
+    loadOwnDisplayNameMock.mockImplementation(
+      () =>
+        new Promise<string | null>((resolve) => {
+          resolveName = resolve;
+        }),
+    );
+    render(<MyPage />);
+    const input = await screen.findByLabelText("表示名を設定する");
+    await act(async () => {
+      resolveName("まぼろし太郎");
+    });
+    expect(input).toHaveValue("まぼろし太郎");
   });
 
   it("表示名を保存すると saveDisplayName が呼ばれ、成功表示とともに画面の表示名が更新される", async () => {

@@ -15,7 +15,7 @@
 // 有効な場合だけに限る（鍵が無い状態で呼ぶと getOrCreateSecretKey 経由で
 // 黙って鍵が作られてしまうため）。
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { nip19 } from "nostr-tools";
 import { loadOwnPosts } from "../browse/own-feed.ts";
 import type { PhotoPost } from "../browse/parse.ts";
@@ -260,8 +260,11 @@ type NameSavePhase =
  *   取得は browse/profiles の loadOwnDisplayName（EOSE 待ちの専用取得）を使う。
  *   読み取り用の取得（部分結果でも前へ進む）だと応答の遅いリレーの kind:0 を
  *   取りこぼし、鍵を切り替えても名前が変わらないままになるため（スライス39）。
- * - 編集欄の初期値は現在の名前。保存すると browse/profiles の saveDisplayName が
- *   最新の kind:0 を取得し、name だけを差し替えて公開する（他の項目は保持される）。
+ * - 編集欄の初期値は現在の名前。ただし取得（EOSE 待ちで最長15秒）が終わる前に
+ *   利用者が入力を始めた場合は、遅れて届いた取得結果で編集中の下書きを上書き
+ *   しない（確定表示の名前は取得結果で更新する）。保存すると browse/profiles の
+ *   saveDisplayName が最新 kind:0 を取得し、name だけを差し替えて公開する
+ *   （他の項目は保持される）。
  * - 空の名前は保存不可（ボタンを無効化し、その旨を出す）。名前の削除は扱わない。
  * - 保存が成功したら画面の表示名もその場で更新する。失敗したら理由を出す。
  */
@@ -269,16 +272,24 @@ function NameEditor({ pubkey }: { pubkey: string }) {
   const [name, setName] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [phase, setPhase] = useState<NameSavePhase>({ status: "idle" });
+  // 利用者がこの鍵の編集欄に入力を始めたかどうか。取得が遅れて届いたときに、
+  // 編集中の下書きを守るための印（描画には使わないので ref で持つ）。
+  const draftEditedRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
+    draftEditedRef.current = false;
     setName(null);
     setDraft("");
     setPhase({ status: "idle" });
     loadOwnDisplayName(pubkey).then((current) => {
       if (cancelled) return;
       setName(current);
-      setDraft(current ?? "");
+      // 入力を始めていたら下書きは利用者のものを残し、取得結果では
+      // 上書きしない。入力が無ければ取得結果がそのまま初期値になる。
+      if (!draftEditedRef.current) {
+        setDraft(current ?? "");
+      }
     });
     return () => {
       cancelled = true;
@@ -322,6 +333,7 @@ function NameEditor({ pubkey }: { pubkey: string }) {
         type="text"
         value={draft}
         onChange={(event) => {
+          draftEditedRef.current = true;
           setDraft(event.target.value);
           setPhase({ status: "idle" });
         }}
