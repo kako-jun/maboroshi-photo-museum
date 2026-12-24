@@ -10,14 +10,16 @@
 // 導出は browse/gathering.ts の buildActivityLog / summarizeAllGathering /
 // contributorBadges、取得は場所カードと共有の loadAllPlaceDataShared を使う
 // （場所名は統合した場所一覧から引くため、定義イベントで追加された場所の
-// 投稿もログに出る）。投稿が無いときは要約行で正直に 0 と出し、誘いの文を
-// 添える。読み込み中は文言を出さず骨組みだけを置く。取得に失敗したら
-// 骨組みはやめ、窓の中で失敗表示（文＋再試行ボタン）に切り替える
-// （骨組みのままだと「まだ読み込み中」に見えるため。スライス25）。
+// 投稿もログに出る）。活動が0件のときは見せる中身が無いので、箱ごと
+// 出さない（写真0件の案内は写真フィード側の「まだ写真が集まっていません。」
+// 1回だけにする。同じことを2回言わない。スライス41）。読み込み中は
+// 文言を出さず骨組みだけを置く。取得に失敗したら骨組みはやめ、窓の中で
+// 失敗表示（文＋再試行ボタン）に切り替える（骨組みのままだと
+// 「まだ読み込み中」に見えるため。スライス25）。
 // 高さの予約（.log-reserve の min-height）は読み込み中だけのもので、
 // 読み込み中と活動の行がある実表示では最大表示と同じ高さを確保するが、
-// 状態が確定した取得失敗と活動0件では付けず、窓は中身なりの高さに
-// 縮む（スライス21・28）。
+// 状態が確定した取得失敗では付けず、窓は中身なりの高さに縮む
+// （スライス21・28）。
 
 import { useEffect, useState } from "react";
 import {
@@ -114,11 +116,15 @@ export default function ActivityLog() {
   }
 
   const { totals, badges, entries } = state;
-  // 活動の行がある実表示は読み込み中と同じ高さを保つ。活動が0件なら
-  // 予約は付けず、窓は要約行なりの高さに縮む（スライス28）。
+  // 活動が0件なら見せる中身が無いので、要約行・区切りごと箱を出さない
+  // （写真0件の案内は写真フィード側だけ。スライス41）。
+  if (entries.length === 0) {
+    return null;
+  }
+  // 活動の行がある実表示は読み込み中と同じ高さを保つ（スライス28）。
   return (
     <section className="win activity" aria-label="最近の活動">
-      <div className={entries.length > 0 ? "log log-reserve" : "log"}>
+      <div className="log log-reserve">
         <div className="log-summary">
           {badges.length > 0 && (
             <div className="faces" aria-hidden="true">
@@ -135,12 +141,6 @@ export default function ActivityLog() {
           <p>
             <b>{totals.contributorCount}人</b>が協力中 ／ みんなで集めた写真{" "}
             <b>{totals.photoCount}枚</b>
-            {totals.photoCount === 0 && (
-              <>
-                <br />
-                まだ写真は集まっていません。最初の一枚をお待ちしています。
-              </>
-            )}
           </p>
         </div>
         {entries.map((entry) => (
