@@ -1,7 +1,6 @@
 ---
 import "../styles/global.css";
 import ActivityLog from "../browse/ActivityLog.tsx";
-import CoopStrip from "../browse/CoopStrip.tsx";
 import PhotoFeed from "../browse/PhotoFeed.tsx";
 import PlaceCards from "../browse/PlaceCards.tsx";
 import { PLACES } from "../data/places.ts";
@@ -50,7 +49,6 @@ import { PLACES } from "../data/places.ts";
         <h1>まぼろし写真館</h1>
         <p class="purpose-lead">もう行けない場所の写真を集め、生成AIで蘇らせる。</p>
         <p class="purpose-sub">閉店した店、取り壊された建物、なくなった駅――みんなの写真が集まると、その場所がよみがえります。</p>
-        <CoopStrip client:load />
       </div>
     </header>
 
@@ -103,9 +101,10 @@ import { PLACES } from "../data/places.ts";
 <style>
   /* ヒーロー（タイトル部分）は浮いたウィンドウにせず、画面端まで伸びる帯にする
      （スライス20、kako の指摘）。主画はページ最上部から画面幅いっぱいに置き、
-     館名＋目的＋協力ストリップはその下の帯の中に収める。帯の地はウィンドウと
-     同じ濃青グラデーションで、下端だけ白枠＋暗い輪郭で区切る。
-     協力ストリップの体裁は global.css の .party。 */
+     館名＋目的はその下の帯の中に収める。帯の地はウィンドウと同じ濃青
+     グラデーションで、下端だけ白枠＋暗い輪郭で区切る。
+     ヒーロー内には非同期で差し替わる要素を置かない（静的コンテンツだけで
+     完結させる。協力の総数は活動ログの要約行へ移した。スライス24）。 */
   .hero {
     background: linear-gradient(180deg, var(--win2), var(--win));
     border-bottom: 3px solid #fff;

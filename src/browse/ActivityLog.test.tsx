@@ -1,5 +1,7 @@
 // ActivityLog の3状態（読み込み中／取得失敗／実データ表示）を検証する。
-// 読み込み層（browse/place-feed）はモックし、島の表示分岐と導出の合成だけを見る。
+// 冒頭の要約行（協力の総数。スライス24でヒーローの協力ストリップから移設）と
+// 最近の動きの行の両方を見る。読み込み層（browse/place-feed）はモックし、
+// 島の表示分岐と導出の合成だけを見る。
 const { loadSharedMock } = vi.hoisted(() => ({
   loadSharedMock: vi.fn(),
 }));
@@ -20,10 +22,11 @@ function post(
   authorLabel: string,
   createdAt: number,
   imageCount = 1,
+  pubkey = "a".repeat(64),
 ): PhotoPost {
   return {
     id,
-    pubkey: "a".repeat(64),
+    pubkey,
     authorLabel,
     createdAt,
     dateLabel: "2026年12月24日 10:30",
@@ -34,28 +37,60 @@ function post(
   };
 }
 
+const ALICE = "a".repeat(64);
+const BOB = "b".repeat(64);
+
 describe("ActivityLog", () => {
   beforeEach(() => {
     loadSharedMock.mockReset();
   });
 
-  it("取得が終わるまでは文言を出さず、窓に骨組みの行だけを出す", () => {
+  it("取得が終わるまでは文言を出さず、窓に要約行と行の骨組みだけを出す", () => {
     loadSharedMock.mockReturnValue(new Promise(() => {}));
     const { container } = render(<ActivityLog />);
     // 一瞬出て消える読み込み文言は出さない
     expect(screen.queryByText(/読み込んでいます/)).not.toBeInTheDocument();
-    // 最大表示と同じ高さの窓（.log の min-height）に骨組みの行が入る
+    expect(screen.queryByText(/数えています/)).not.toBeInTheDocument();
+    // 最大表示と同じ高さの窓（.log の min-height）に、要約行の骨組み
+    // （顔＋2行の棒）と活動5行ぶんの骨組みが入る
     const log = container.querySelector(".activity .log");
     expect(log).not.toBeNull();
+    const summary = log?.querySelector(".log-summary");
+    expect(summary).not.toBeNull();
+    expect(summary?.querySelectorAll(".skel-face")).toHaveLength(4);
+    expect(summary?.querySelectorAll(".skel")).toHaveLength(2);
     expect(log?.querySelectorAll(".row .skel")).toHaveLength(5);
   });
 
-  it("投稿が無ければ誘いの1行を出す", async () => {
+  it("投稿が無ければ要約行で 0人・0枚 と正直に出し、誘いの文を添える", async () => {
     loadSharedMock.mockResolvedValue({ places: PLACES, byPlace: new Map() });
-    render(<ActivityLog />);
+    const { container } = render(<ActivityLog />);
+    expect(await screen.findByText(/0人/)).toBeInTheDocument();
+    expect(screen.getByText(/みんなで集めた写真/)).toBeInTheDocument();
+    expect(screen.getByText(/0枚/)).toBeInTheDocument();
     expect(
-      await screen.findByText(/まだ投稿がありません。最初の写真を寄せてみませんか。/),
+      screen.getByText(/まだ写真は集まっていません。最初の一枚をお待ちしています。/),
     ).toBeInTheDocument();
+    // 活動の行は出ない
+    expect(container.querySelectorAll(".log .row")).toHaveLength(0);
+  });
+
+  it("要約行の協力者は全場所を通じた distinct 数、写真は総数で出す", async () => {
+    const byPlace = new Map<string, PlacePosts>([
+      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 2, ALICE)], metas: [] }],
+      [
+        "saigawa-pool",
+        {
+          posts: [post("p2", "ありす", 200, 1, ALICE), post("p3", "ぼぶ", 300, 3, BOB)],
+          metas: [],
+        },
+      ],
+    ]);
+    loadSharedMock.mockResolvedValue({ places: PLACES, byPlace });
+    render(<ActivityLog />);
+    expect(await screen.findByText(/2人/)).toBeInTheDocument();
+    expect(screen.getByText(/6枚/)).toBeInTheDocument();
+    expect(screen.queryByText(/まだ写真は集まっていません/)).not.toBeInTheDocument();
   });
 
   it("最近の投稿を新しい順に「○○さんが 〈場所名〉 に写真を ○枚 寄せました」で出す", async () => {
@@ -97,6 +132,7 @@ describe("ActivityLog", () => {
     const log = container.querySelector(".activity .log");
     expect(log).not.toBeNull();
     expect(log?.textContent).not.toMatch(/読み込めませんでした/);
+    expect(log?.querySelector(".log-summary")).not.toBeNull();
     expect(log?.querySelectorAll(".row .skel")).toHaveLength(5);
   });
 });
