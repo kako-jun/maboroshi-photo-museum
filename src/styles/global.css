@@ -713,16 +713,22 @@ a.card {
 /* 地図画面（PlaceMap 島）。タイルは OpenStreetMap 標準のまま（写真と同じく
    内容には手を入れない）、枠とピンとポップアップで館の空気に寄せる。
    帰属表示は隠さない。 */
+/* 地図本体は浮いた枠に入れず、左右の画面端まで伸ばす（スライス20）。
+   区切りは上下の白枠＋暗い輪郭だけにする。高さは見出しと下部タブを除いた
+   画面いっぱいを目安にする（dvh 非対応環境では vh で代用）。 */
 .map-frame {
-  margin: 0 16px;
-  border: 3px solid #fff;
-  border-radius: 12px;
+  margin: 0;
+  border-top: 3px solid #fff;
+  border-bottom: 3px solid #fff;
   overflow: hidden;
-  box-shadow: 0 0 0 3px #05081c;
+  box-shadow:
+    0 -3px 0 0 #05081c,
+    0 3px 0 0 #05081c;
 }
 .map-canvas {
-  height: 62vh;
-  min-height: 340px;
+  height: 70vh;
+  height: calc(100dvh - 168px);
+  min-height: 380px;
   background: var(--win);
 }
 .map-canvas .leaflet-container {
@@ -755,15 +761,19 @@ a.card {
   color: var(--vermillion);
 }
 
-/* 場所ページの小地図（PlaceMiniMap 島。場所のピンだけを出す閲覧専用）。 */
+/* 場所ページの小地図（PlaceMiniMap 島。場所のピンだけを出す閲覧専用）。
+   もともと列幅いっぱいに置かれているので、角丸の枠を外して地図ページと
+   同じ「端まで伸びる帯」の扱いに揃える（スライス20）。 */
 .place-pin-map {
   height: 200px;
-  border: 3px solid #fff;
-  border-radius: 12px;
+  border-top: 3px solid #fff;
+  border-bottom: 3px solid #fff;
   overflow: hidden;
-  box-shadow: 0 0 0 3px #05081c;
+  box-shadow:
+    0 -3px 0 0 #05081c,
+    0 3px 0 0 #05081c;
   background: var(--win);
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 .place-pin-map .leaflet-container {
   font-family: var(--font);
