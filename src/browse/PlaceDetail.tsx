@@ -1,6 +1,9 @@
 // 場所ページの実データ欄（React 島）。ブラウザ側で Nostr リレーから
 // その場所の写真投稿を取得し、復元ゲージ（実投稿から算出）と写真一覧を出す。
 // 読み込み中／0件／取得失敗の3状態は PhotoFeed と同じ流儀。
+// 読み込み中は文言を出さず、実表示と同じ構造の骨組み（ゲージ＋写真領域の
+// 予約箱）を出す。取得失敗時も骨組みを残し、失敗は写真領域の予約箱の中で
+// 伝え、状態が切り替わっても高さが変わらないようにする（スライス21）。
 // 写真は元の色のまま出す（灰色化しない）。意匠は global.css の .place-* / .feed-* を使う。
 
 import { useEffect, useState } from "react";
@@ -35,17 +38,29 @@ export default function PlaceDetail({ place }: { place: Place }) {
   }, [attempt, place.id]);
 
   if (state.status === "loading") {
-    return <p className="feed-status">写真を集めています…</p>;
+    return (
+      <>
+        <PlaceDetailSkeleton place={place} />
+        <div className="feed-status feed-reserve" aria-hidden="true">
+          <span className="skel skel-feed-line" style={{ width: "82%" }} />
+          <span className="skel skel-feed-line" style={{ width: "64%" }} />
+          <span className="skel skel-feed-line" style={{ width: "71%" }} />
+        </div>
+      </>
+    );
   }
 
   if (state.status === "error") {
     return (
-      <div className="feed-status">
-        <p>写真を読み込めませんでした。通信状態を確認して、もう一度お試しください。</p>
-        <button type="button" className="feed-retry" onClick={() => setAttempt((n) => n + 1)}>
-          もう一度読み込む
-        </button>
-      </div>
+      <>
+        <PlaceDetailSkeleton place={place} />
+        <div className="feed-status feed-reserve">
+          <p>写真を読み込めませんでした。通信状態を確認して、もう一度お試しください。</p>
+          <button type="button" className="feed-retry" onClick={() => setAttempt((n) => n + 1)}>
+            もう一度読み込む
+          </button>
+        </div>
+      </>
     );
   }
 
@@ -108,7 +123,7 @@ export default function PlaceDetail({ place }: { place: Place }) {
       <h2 className="place-section-title">この場所の写真</h2>
 
       {posts.length === 0 ? (
-        <p className="feed-status">
+        <p className="feed-status feed-reserve">
           この場所の写真はまだ集まっていません。残っている写真をお持ちの方は、最初の一枚をお待ちしています。
         </p>
       ) : (
@@ -127,6 +142,61 @@ export default function PlaceDetail({ place }: { place: Place }) {
           ))}
         </div>
       )}
+    </>
+  );
+}
+
+/**
+ * ゲージ欄の骨組み（スライス21）。実表示と同じ箱・同じ行で作り、数値と
+ * 充足の印だけを骨組みに置き換える。面のラベルは定義にある実データなので
+ * そのまま見せる。汎用場所ページ（DynamicPlacePage）でも、定義が引ける前の
+ * 骨組みとして facets なしで使う。
+ */
+export function GaugeSkeleton({ facets }: { facets?: Place["facets"] }) {
+  return (
+    <section className="place-gauge" aria-hidden="true">
+      <div className="place-gauge-head">
+        <span className="skel skel-gauge-head" />
+        <span className="skel skel-gauge-head" />
+      </div>
+      <div className="place-bar" />
+      <div className="coop place-coop">
+        <span className="skel skel-coop" />
+      </div>
+      {facets !== undefined && (
+        <ul className="place-facets">
+          {facets.map((facet) => (
+            <li key={facet.id}>
+              <span className="skel skel-facet-mark" />
+              {facet.label}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/**
+ * 場所ページの実データ欄の骨組み一式（スライス21）。定義でピンが判明している
+ * 場所はピンの欄（地図の箱）も先に確保し、ゲージと「この場所の写真」の
+ * 見出しまでを実表示と同じ並びで置く。写真領域そのものは呼び出し側が
+ * .feed-reserve の箱で確保する。
+ */
+function PlaceDetailSkeleton({ place }: { place: Place }) {
+  return (
+    <>
+      {place.location !== undefined && (
+        <section className="place-pin" aria-hidden="true">
+          <h2 className="place-section-title">場所のピン</h2>
+          <div className="place-pin-map" />
+          <p className="feed-meta">
+            <span className="skel" style={{ width: "55%", height: 11 }} />
+          </p>
+        </section>
+      )}
+      <GaugeSkeleton facets={place.facets} />
+      <h2 className="place-section-title">この場所の写真</h2>
     </>
   );
 }

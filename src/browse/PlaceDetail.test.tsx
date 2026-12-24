@@ -54,10 +54,16 @@ describe("PlaceDetail", () => {
     loadPlacePostsMock.mockReset();
   });
 
-  it("取得が終わるまでは読み込み中を出す", () => {
+  it("取得が終わるまでは文言を出さず、実表示と同じ構造の骨組みを出す", () => {
     loadPlacePostsMock.mockReturnValue(new Promise(() => {}));
-    render(<PlaceDetail place={DEFINITION} />);
-    expect(screen.getByText("写真を集めています…")).toBeInTheDocument();
+    const { container } = render(<PlaceDetail place={DEFINITION} />);
+    // 一瞬出て消える読み込み文言は出さない
+    expect(screen.queryByText(/集めています/)).not.toBeInTheDocument();
+    // ゲージの箱・面のラベル・写真領域の予約箱が先に確保される
+    expect(container.querySelector(".place-gauge")).not.toBeNull();
+    expect(screen.getByText("北面")).toBeInTheDocument();
+    expect(screen.getByText("この場所の写真")).toBeInTheDocument();
+    expect(container.querySelector(".feed-reserve .skel")).not.toBeNull();
   });
 
   it("0件ならゲージ0%（全ての面が✗）と「まだ集まっていない」旨を出す", async () => {
@@ -72,9 +78,12 @@ describe("PlaceDetail", () => {
 
   it("取得失敗なら失敗表示と再読み込みボタンを出す", async () => {
     loadPlacePostsMock.mockRejectedValue(new Error("no relay reachable"));
-    render(<PlaceDetail place={DEFINITION} />);
+    const { container } = render(<PlaceDetail place={DEFINITION} />);
     expect(await screen.findByText(/写真を読み込めませんでした/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "もう一度読み込む" })).toBeInTheDocument();
+    // 失敗時も骨組みと予約箱で高さを確保する（下が動かない）
+    expect(container.querySelector(".place-gauge")).not.toBeNull();
+    expect(container.querySelector(".feed-reserve")).not.toBeNull();
   });
 
   it("再読み込みボタンで取得を再実行し、成功すれば写真を出す", async () => {

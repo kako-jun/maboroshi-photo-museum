@@ -46,10 +46,14 @@ describe("PlaceCards", () => {
 
   it("取得が終わるまでは骨組み（場所名だけ・数値なし）を出す", () => {
     loadSharedMock.mockReturnValue(new Promise(() => {}));
-    render(<PlaceCards places={PLACES} />);
+    const { container } = render(<PlaceCards places={PLACES} />);
     expect(screen.getByText("最近集まっている場所")).toBeInTheDocument();
     expect(screen.getByText("金沢・ダイエー跡")).toBeInTheDocument();
     expect(screen.queryByText(/みんなで集めた/)).not.toBeInTheDocument();
+    // 骨組みは実カードと同じ構造（協力の行まで）＋末尾の追加導線の箱まで含み、
+    // 差し替えても全体の高さが変わらない
+    expect(container.querySelectorAll(".card .coop .skel")).toHaveLength(PLACES.length * 2);
+    expect(container.querySelector(".add-place-entry .skel-button")).not.toBeNull();
   });
 
   it("投稿がまだ無い場所は 0面・あと全N面 で蘇る！・写真を募集中 と正直に出す", async () => {
@@ -131,11 +135,14 @@ describe("PlaceCards", () => {
     loadSharedMock
       .mockRejectedValueOnce(new Error("no relay reachable"))
       .mockResolvedValue({ places: PLACES, byPlace: new Map() });
-    render(<PlaceCards places={PLACES} />);
+    const { container } = render(<PlaceCards places={PLACES} />);
     expect(await screen.findByText(/場所の集まり具合を読み込めませんでした/)).toBeInTheDocument();
     // サンプル数値のようなものは出ていない
     expect(screen.queryByText(/みんなで集めた/)).not.toBeInTheDocument();
     expect(screen.queryByText("金沢・ダイエー跡")).not.toBeInTheDocument();
+    // 失敗時も骨組みのカードと失敗表示の箱で高さを確保する（下が動かない）
+    expect(container.querySelectorAll(".card .skel-name")).toHaveLength(PLACES.length);
+    expect(container.querySelector(".place-list-error-box")).not.toBeNull();
     const button = screen.getByRole("button", { name: "もう一度読み込む" });
     fireEvent.click(button);
     expect(await screen.findAllByText(/みんなで集めた/)).toHaveLength(PLACES.length);

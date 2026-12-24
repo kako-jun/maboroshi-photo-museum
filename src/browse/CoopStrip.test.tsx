@@ -8,7 +8,7 @@ vi.mock("./place-feed.ts", () => ({
   loadAllPlacePostsShared: loadSharedMock,
 }));
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import CoopStrip from "./CoopStrip.tsx";
 import type { PhotoPost } from "./parse.ts";
@@ -36,10 +36,16 @@ describe("CoopStrip", () => {
     loadSharedMock.mockReset();
   });
 
-  it("取得が終わるまでは読み込み中を出す", () => {
+  it("取得が終わるまでは文言を出さず、同じ高さの箱に骨組みだけを出す", () => {
     loadSharedMock.mockReturnValue(new Promise(() => {}));
-    render(<CoopStrip />);
-    expect(screen.getByText("みんなの集まり具合を数えています…")).toBeInTheDocument();
+    const { container } = render(<CoopStrip />);
+    // 一瞬出て消える読み込み文言は出さない
+    expect(screen.queryByText(/数えています/)).not.toBeInTheDocument();
+    // 最終表示と同じ .party の箱（min-height で高さ固定）に骨組みが入る
+    const party = container.querySelector(".party");
+    expect(party).not.toBeNull();
+    expect(party?.querySelector(".skel")).not.toBeNull();
+    expect(party?.querySelector(".skel-face")).not.toBeNull();
   });
 
   it("投稿が無ければ 0人・0枚 と正直に出し、誘いの文を添える", async () => {
@@ -63,12 +69,15 @@ describe("CoopStrip", () => {
     expect(screen.queryByText(/まだ写真は集まっていません/)).not.toBeInTheDocument();
   });
 
-  it("取得失敗時は静かに何も出さない", async () => {
+  it("取得失敗時も文言は出さず、箱の高さを変えない（骨組みのまま残す）", async () => {
     loadSharedMock.mockRejectedValue(new Error("no relay reachable"));
     const { container } = render(<CoopStrip />);
-    // 失敗が島に伝わるまで待つ（読み込み中表示が消える）
-    await vi.waitFor(() => {
-      expect(container.querySelector(".party")).toBeNull();
-    });
+    // 失敗が島に伝わるまで進める
+    await act(async () => {});
+    // .party の箱は消えず（高さが変わらず）、文言も出ない
+    const party = container.querySelector(".party");
+    expect(party).not.toBeNull();
+    expect(party?.textContent).toBe("");
+    expect(party?.querySelector(".skel")).not.toBeNull();
   });
 });

@@ -102,7 +102,12 @@ export default function MyPage() {
           ブラウザ拡張の鍵が使えるようになるか、拡張の鍵を使うのをやめると、あなたの投稿がここに並びます。
         </p>
       ) : (
-        <p className="feed-status">鍵の状態を確認しています…</p>
+        // 鍵の確認中は文言を出さず、失敗・0件と同じ最小高の箱に骨組みだけを置く（スライス21）
+        <div className="feed-status feed-reserve" aria-hidden="true">
+          <span className="skel skel-feed-line" style={{ width: "82%" }} />
+          <span className="skel skel-feed-line" style={{ width: "64%" }} />
+          <span className="skel skel-feed-line" style={{ width: "71%" }} />
+        </div>
       )}
     </>
   );
@@ -118,9 +123,48 @@ function KeySection({
   onChanged: () => void;
 }) {
   if (keyInfo.kind === "checking") {
+    // 確認中は文言を出さず、予約カードに骨組みだけを置く（スライス21）。
+    // 骨組みは実表示の標準ケース（ローカル鍵あり・表示名は未設定・NIP-07
+    // 拡張なし）の構造をなぞる: ラベルと注記、表示名の入力、npub、鍵の操作、
+    // 控え、の並びと高さを実物に寄せ、確定時の伸びをほぼ無くす。
+    // 高さの根拠は global.css の .key-checking のコメント参照。
     return (
-      <div className="post-card">
-        <p className="post-note">鍵の状態を確認しています…</p>
+      <div className="post-card key-checking" aria-hidden="true">
+        <span className="post-label">
+          <span className="skel" style={{ width: "30%", height: 13 }} />
+        </span>
+        <p className="post-note">
+          <span className="skel" style={{ width: "88%", height: 13 }} />
+          <br />
+          <span className="skel" style={{ width: "62%", height: 13 }} />
+        </p>
+        <label className="post-label">
+          <span className="skel" style={{ width: "34%", height: 13 }} />
+        </label>
+        <span className="skel skel-field" style={{ height: 50 }} />
+        <p className="post-note">
+          <span className="skel" style={{ width: "92%", height: 13 }} />
+          <br />
+          <span className="skel" style={{ width: "48%", height: 13 }} />
+        </p>
+        <span className="skel-button" />
+        <span className="post-label">
+          <span className="skel" style={{ width: "44%", height: 13 }} />
+        </span>
+        <span className="skel skel-field" style={{ height: 75 }} />
+        <span className="skel-button" />
+        <span className="post-label">
+          <span className="skel" style={{ width: "26%", height: 13 }} />
+        </span>
+        <label className="post-label">
+          <span className="skel" style={{ width: "58%", height: 13 }} />
+        </label>
+        <span className="skel skel-field" style={{ height: 75 }} />
+        <span className="skel-button" />
+        <span className="skel-button" />
+        <div className="post-backup">
+          <span className="skel" style={{ width: "52%", height: 13 }} />
+        </div>
       </div>
     );
   }
@@ -402,12 +446,18 @@ function OwnPosts({ pubkey, reloadKey }: { pubkey: string; reloadKey: number }) 
   }, [pubkey, attempt, reloadKey]);
 
   if (state.status === "loading") {
-    return <p className="feed-status">写真を集めています…</p>;
+    return (
+      <div className="feed-status feed-reserve" aria-hidden="true">
+        <span className="skel skel-feed-line" style={{ width: "82%" }} />
+        <span className="skel skel-feed-line" style={{ width: "64%" }} />
+        <span className="skel skel-feed-line" style={{ width: "71%" }} />
+      </div>
+    );
   }
 
   if (state.status === "error") {
     return (
-      <div className="feed-status">
+      <div className="feed-status feed-reserve">
         <p>写真を読み込めませんでした。通信状態を確認して、もう一度お試しください。</p>
         <button type="button" className="feed-retry" onClick={() => setAttempt((n) => n + 1)}>
           もう一度読み込む

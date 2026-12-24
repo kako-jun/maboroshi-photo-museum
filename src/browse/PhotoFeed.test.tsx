@@ -30,10 +30,15 @@ describe("PhotoFeed", () => {
     loadFeedPostsMock.mockReset();
   });
 
-  it("取得が終わるまでは読み込み中を出す", () => {
+  it("取得が終わるまでは文言を出さず、予約箱に骨組みだけを出す", () => {
     loadFeedPostsMock.mockReturnValue(new Promise(() => {}));
-    render(<PhotoFeed />);
-    expect(screen.getByText("写真を集めています…")).toBeInTheDocument();
+    const { container } = render(<PhotoFeed />);
+    // 一瞬出て消える読み込み文言は出さない
+    expect(screen.queryByText(/集めています/)).not.toBeInTheDocument();
+    // 0件・失敗と同じ最小高の予約箱（.feed-reserve）に骨組みが入る
+    const reserve = container.querySelector(".feed-reserve");
+    expect(reserve).not.toBeNull();
+    expect(reserve?.querySelector(".skel")).not.toBeNull();
   });
 
   it("0件なら「まだ集まっていない」旨と投稿への誘導を出す", async () => {
@@ -44,9 +49,11 @@ describe("PhotoFeed", () => {
 
   it("取得失敗なら失敗表示と再読み込みボタンを出す", async () => {
     loadFeedPostsMock.mockRejectedValue(new Error("no relay reachable"));
-    render(<PhotoFeed />);
+    const { container } = render(<PhotoFeed />);
     expect(await screen.findByText(/写真を読み込めませんでした/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "もう一度読み込む" })).toBeInTheDocument();
+    // 失敗表示も予約箱（.feed-reserve）の中で完結し、高さが変わらない
+    expect(container.querySelector(".feed-reserve")).not.toBeNull();
   });
 
   it("再読み込みボタンで取得を再実行し、成功すれば写真を出す", async () => {

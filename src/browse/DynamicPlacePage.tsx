@@ -5,12 +5,15 @@
 // （/place/?id=<場所ID>）が、ブラウザ側で場所の定義を引き直して描く。
 // 組み込みの ID が指定された場合も、定義（places.ts）からそのまま描く。
 // 定義が引けた後の実データ欄は、静的ページと同じ PlaceDetail 島を使う。
+// 読み込み中は文言を出さず、見出し・投稿ボタン・ゲージ・写真領域の骨組みを
+// 予約箱（.place-page-reserve）に置き、取得失敗時も同じ高さの箱の中で
+// 失敗を伝える（スライス21）。
 // 意匠は global.css の .place-head / .post-cta / .feed-* を使う。
 
 import { useEffect, useState } from "react";
 import { findPlace, type Place } from "../data/places.ts";
 import { loadMergedPlaces } from "./place-definitions.ts";
-import PlaceDetail from "./PlaceDetail.tsx";
+import PlaceDetail, { GaugeSkeleton } from "./PlaceDetail.tsx";
 
 type PageState =
   | { status: "loading" }
@@ -56,16 +59,38 @@ export default function DynamicPlacePage() {
   }, [attempt]);
 
   if (state.status === "loading") {
-    return <p className="feed-status">場所を読み込んでいます…</p>;
+    return (
+      <div className="place-page-reserve" aria-hidden="true">
+        <header className="place-head">
+          <span className="back">← 場所の一覧へ</span>
+          <h1>
+            <span className="skel skel-title" />
+          </h1>
+          <p className="era">
+            <span className="skel skel-era" />
+          </p>
+        </header>
+        <div className="post-cta skel-cta" />
+        <GaugeSkeleton />
+        <h2 className="place-section-title">この場所の写真</h2>
+        <div className="feed-status feed-reserve">
+          <span className="skel skel-feed-line" style={{ width: "82%" }} />
+          <span className="skel skel-feed-line" style={{ width: "64%" }} />
+          <span className="skel skel-feed-line" style={{ width: "71%" }} />
+        </div>
+      </div>
+    );
   }
 
   if (state.status === "error") {
     return (
-      <div className="feed-status">
-        <p>場所を読み込めませんでした。通信状態を確認して、もう一度お試しください。</p>
-        <button type="button" className="feed-retry" onClick={() => setAttempt((n) => n + 1)}>
-          もう一度読み込む
-        </button>
+      <div className="place-page-reserve">
+        <div className="feed-status">
+          <p>場所を読み込めませんでした。通信状態を確認して、もう一度お試しください。</p>
+          <button type="button" className="feed-retry" onClick={() => setAttempt((n) => n + 1)}>
+            もう一度読み込む
+          </button>
+        </div>
       </div>
     );
   }

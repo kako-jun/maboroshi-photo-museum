@@ -8,7 +8,7 @@ vi.mock("./place-feed.ts", () => ({
   loadAllPlaceDataShared: loadSharedMock,
 }));
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PLACES } from "../data/places.ts";
 import ActivityLog from "./ActivityLog.tsx";
@@ -39,10 +39,15 @@ describe("ActivityLog", () => {
     loadSharedMock.mockReset();
   });
 
-  it("取得が終わるまでは読み込み中を出す", () => {
+  it("取得が終わるまでは文言を出さず、窓に骨組みの行だけを出す", () => {
     loadSharedMock.mockReturnValue(new Promise(() => {}));
-    render(<ActivityLog />);
-    expect(screen.getByText("みんなの活動を読み込んでいます…")).toBeInTheDocument();
+    const { container } = render(<ActivityLog />);
+    // 一瞬出て消える読み込み文言は出さない
+    expect(screen.queryByText(/読み込んでいます/)).not.toBeInTheDocument();
+    // 最大表示と同じ高さの窓（.log の min-height）に骨組みの行が入る
+    const log = container.querySelector(".activity .log");
+    expect(log).not.toBeNull();
+    expect(log?.querySelectorAll(".row .skel")).toHaveLength(5);
   });
 
   it("投稿が無ければ誘いの1行を出す", async () => {
@@ -83,12 +88,15 @@ describe("ActivityLog", () => {
     expect(rows[0]?.textContent).toContain("ちゃみさんが 旧・山田商店 に写真を 3枚 寄せました");
   });
 
-  it("取得失敗時は静かに何も出さない", async () => {
+  it("取得失敗時も文言は出さず、窓の高さを変えない（骨組みのまま残す）", async () => {
     loadSharedMock.mockRejectedValue(new Error("no relay reachable"));
     const { container } = render(<ActivityLog />);
-    // 失敗が島に伝わるまで待つ（読み込み中表示が消える）
-    await vi.waitFor(() => {
-      expect(container.querySelector(".activity")).toBeNull();
-    });
+    // 失敗が島に伝わるまで進める
+    await act(async () => {});
+    // 窓は消えず（高さが変わらず）、文言も出ない
+    const log = container.querySelector(".activity .log");
+    expect(log).not.toBeNull();
+    expect(log?.textContent).not.toMatch(/読み込めませんでした/);
+    expect(log?.querySelectorAll(".row .skel")).toHaveLength(5);
   });
 });
