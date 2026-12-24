@@ -83,8 +83,8 @@ src/
 
 - マイページは `/me/`（`src/pages/me.astro`＋`src/me/MyPage.tsx`、鍵とリレー接続がブラウザ専用のため `client:only`）。自分の鍵の状態（ローカル鍵／NIP-07／未用意／NIP-07 を選んだのに拡張が無い）を判定し、公開鍵（npub）の表示とコピー、鍵の操作、自分の投稿の一覧を出す。
 - 鍵の状態判定では、鍵が無い状態で `getPublicKeyHex()` を呼ばない（呼ぶと `getOrCreateSecretKey` 経由で意図せず鍵が作られてしまうため）。呼ぶのはローカル鍵があるか NIP-07 が有効な場合だけ。
-- 鍵まわりの UI 部品は `src/post/KeySetup.tsx` に切り出し、投稿画面（PostComposer）とマイページで共有する（二重実装にしない）: `KeySetup`（初回の鍵の用意フロー）、`NsecImportForm`（nsec 取り込み）、`NsecBackup`（nsec の控え。details 内の明示操作でのみ表示）、`useNip07Available`（NIP-07 拡張の遅延注入への追随）。鍵そのものの読み書き・署名は `src/nostr/keys.ts` の責務で、部品側は表示と操作だけを持つ。秘密鍵の保存先は `maboroshi:sk`、NIP-07 選択フラグは `maboroshi:useNip07`（いずれも専用キーに分離）。
-- 既存の鍵がある状態での nsec 取り込みと鍵の作り直しは、投稿に使う鍵が別鍵に切り替わるため二段階確認を挟む。警告文は状態で出し分ける（ローカル鍵＝控えを取っていないと前の鍵に戻れない／NIP-07＝拡張側の鍵は残り、選び直せば戻れる）。
+- 鍵まわりの UI 部品は `src/post/KeySetup.tsx` に切り出し、投稿画面（PostComposer）とマイページで共有する（二重実装にしない）: `KeySetup`（初回の鍵の用意フロー）、`NsecImportForm`（nsec 取り込み）、`NsecBackup`（鍵（nsec）そのものの表示。details 内の明示操作でのみ表示）、`useNip07Available`（NIP-07 拡張の遅延注入への追随）。鍵そのものの読み書き・署名は `src/nostr/keys.ts` の責務で、部品側は表示と操作だけを持つ。秘密鍵の保存先は `maboroshi:sk`、NIP-07 選択フラグは `maboroshi:useNip07`（いずれも専用キーに分離）。
+- 既存の鍵がある状態での nsec 取り込みと鍵の作り直しは、投稿に使う鍵が別鍵に切り替わるため二段階確認を挟む。警告文は状態で出し分ける（ローカル鍵＝鍵（nsec）を保存していないと前の鍵に戻れない／NIP-07＝拡張側の鍵は残り、選び直せば戻れる）。
 - 自分の投稿は `client.ts` の `fetchOwnEvents`（`authors` で自分の pubkey に絞る）＋`src/browse/own-feed.ts` の合成で取得し、写真つきカードで新しい順に並べる。読み込み中／0件／取得失敗の3状態を持ち、鍵が無い場合は投稿の代わりに鍵の用意を案内する。
 
 ## 探すページの NIP-50 検索（スライス10、2026-12-24）
