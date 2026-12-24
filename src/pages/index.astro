@@ -1,5 +1,6 @@
 ---
 import "../styles/global.css";
+import SiteFooter from "../components/SiteFooter.astro";
 import ActivityLog from "../browse/ActivityLog.tsx";
 import PhotoFeed from "../browse/PhotoFeed.tsx";
 import PlaceCards from "../browse/PlaceCards.tsx";
@@ -73,6 +74,8 @@ import { PLACES } from "../data/places.ts";
     <PhotoFeed client:load />
 
     <p class="note">まぼろし写真館はサービス準備中です。</p>
+
+    <SiteFooter />
 
     <nav>
       <a class="active" href="/" aria-current="page">

@@ -1,5 +1,6 @@
 ---
 import "../styles/global.css";
+import SiteFooter from "../components/SiteFooter.astro";
 import PostComposer from "../post/PostComposer.tsx";
 
 // 投稿ページ。場所の選択、写真のアップロード、署名と publish は
@@ -43,6 +44,8 @@ import PostComposer from "../post/PostComposer.tsx";
     </header>
 
     <PostComposer client:only="react" />
+
+    <SiteFooter />
 
     <nav>
       <a href="/">

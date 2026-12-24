@@ -1,0 +1,20 @@
+---
+// 全ページ共用のフッタ（スライス33）。下部タブの上に置く小さな1行で、
+// 左に訪問カウンタ、右に版表示（ビルド日）を出す。他のアプリ
+// （theo-hayami / hanoba 等）と同じ Nostalgic counter の作法。
+// カウンタの読み込みに失敗しても <nostalgic-counter> は空のまま残るだけで
+// レイアウトは壊れず、版表示は右に残る（flex の両端配置のため）。
+import { BUILD_DATE, NOSTALGIC_COUNTER_ID } from "../data/build-info.ts";
+---
+
+<footer class="site-footer">
+  <span class="site-footer-counter">
+    <nostalgic-counter
+      id={NOSTALGIC_COUNTER_ID}
+      type="total"
+      format="text"
+      style="font-family: inherit;"></nostalgic-counter>
+  </span>
+  <span class="site-footer-version">v{BUILD_DATE}</span>
+  <script is:inline src="https://nostalgic.llll-ll.com/components/visit.js" defer></script>
+</footer>

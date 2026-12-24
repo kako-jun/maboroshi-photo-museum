@@ -1,5 +1,6 @@
 ---
 import "../styles/global.css";
+import SiteFooter from "../components/SiteFooter.astro";
 import MyPage from "../me/MyPage.tsx";
 
 // マイページ。自分の鍵の状態・鍵の操作と、自分の投稿の一覧は
@@ -43,6 +44,8 @@ import MyPage from "../me/MyPage.tsx";
     </header>
 
     <MyPage client:only="react" />
+
+    <SiteFooter />
 
     <nav>
       <a href="/">
