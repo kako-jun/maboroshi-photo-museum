@@ -124,19 +124,47 @@ function KeySection({
 }) {
   if (keyInfo.kind === "checking") {
     // 確認中は文言を出さず、予約カードに骨組みだけを置く（スライス21）。
+    // 骨組みは実表示の標準ケース（ローカル鍵あり・表示名は未設定・NIP-07
+    // 拡張なし）の構造をなぞる: ラベルと注記、表示名の入力、npub、鍵の操作、
+    // 控え、の並びと高さを実物に寄せ、確定時の伸びをほぼ無くす。
+    // 高さの根拠は global.css の .key-checking のコメント参照。
     return (
       <div className="post-card key-checking" aria-hidden="true">
+        <span className="post-label">
+          <span className="skel" style={{ width: "30%", height: 13 }} />
+        </span>
         <p className="post-note">
-          <span className="skel" style={{ width: "38%", height: 13 }} />
-        </p>
-        <p className="post-note">
-          <span className="skel" style={{ width: "86%", height: 13 }} />
+          <span className="skel" style={{ width: "88%", height: 13 }} />
           <br />
-          <span className="skel" style={{ width: "64%", height: 13 }} />
+          <span className="skel" style={{ width: "62%", height: 13 }} />
         </p>
+        <label className="post-label">
+          <span className="skel" style={{ width: "34%", height: 13 }} />
+        </label>
+        <span className="skel skel-field" style={{ height: 50 }} />
         <p className="post-note">
-          <span className="skel" style={{ width: "52%", height: 13 }} />
+          <span className="skel" style={{ width: "92%", height: 13 }} />
+          <br />
+          <span className="skel" style={{ width: "48%", height: 13 }} />
         </p>
+        <span className="skel-button" />
+        <span className="post-label">
+          <span className="skel" style={{ width: "44%", height: 13 }} />
+        </span>
+        <span className="skel skel-field" style={{ height: 75 }} />
+        <span className="skel-button" />
+        <span className="post-label">
+          <span className="skel" style={{ width: "26%", height: 13 }} />
+        </span>
+        <label className="post-label">
+          <span className="skel" style={{ width: "58%", height: 13 }} />
+        </label>
+        <span className="skel skel-field" style={{ height: 75 }} />
+        <span className="skel-button" />
+        <span className="skel-button" />
+        <div className="post-backup">
+          <span className="skel" style={{ width: "52%", height: 13 }} />
+        </div>
       </div>
     );
   }
