@@ -63,22 +63,19 @@ describe("ActivityLog", () => {
     expect(log?.querySelectorAll(".row .skel")).toHaveLength(5);
   });
 
-  it("投稿が無ければ要約行で 0人・0枚 と正直に出し、誘いの文を添える", async () => {
+  it("投稿が無ければ活動ログの箱ごと出さない（スライス41）", async () => {
     loadSharedMock.mockResolvedValue({ places: PLACES, byPlace: new Map() });
     const { container } = render(<ActivityLog />);
-    expect(await screen.findByText(/0人/)).toBeInTheDocument();
-    expect(screen.getByText(/みんなで集めた写真/)).toBeInTheDocument();
-    expect(screen.getByText(/0枚/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/まだ写真は集まっていません。最初の一枚をお待ちしています。/),
-    ).toBeInTheDocument();
-    // 活動の行は出ない
-    expect(container.querySelectorAll(".log .row")).toHaveLength(0);
-    // 0件は確定した状態なので高さの予約（.log-reserve）は付けず、窓は
-    // 要約行なりの高さに縮む（スライス28）
-    expect(container.querySelector(".activity .log")?.classList.contains("log-reserve")).toBe(
-      false,
-    );
+    // 取得の完了を待つ（モックが呼ばれ、骨組みが消えるまで）
+    await vi.waitFor(() => {
+      expect(container.querySelector(".activity .log .skel")).toBeNull();
+    });
+    // 要約行・空の案内・区切りは出さず、箱そのものが無い。写真0件の案内は
+    // 写真フィード側の1回だけにする（同じことを2回言わない）
+    expect(container.querySelector(".activity")).toBeNull();
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByText(/みんなで集めた写真/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/まだ写真は集まっていません/)).not.toBeInTheDocument();
   });
 
   it("要約行の協力者は全場所を通じた distinct 数、写真は総数で出す", async () => {
@@ -156,13 +153,17 @@ describe("ActivityLog", () => {
   });
 
   it("再読み込みで取得し直し、成功すれば要約行と活動を出す", async () => {
+    const byPlace = new Map<string, PlacePosts>([
+      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 1)] }],
+    ]);
     loadSharedMock
       .mockRejectedValueOnce(new Error("no relay reachable"))
-      .mockResolvedValue({ places: PLACES, byPlace: new Map() });
+      .mockResolvedValue({ places: PLACES, byPlace });
     render(<ActivityLog />);
     const button = await screen.findByRole("button", { name: "もう一度読み込む" });
     fireEvent.click(button);
-    expect(await screen.findByText(/0人/)).toBeInTheDocument();
+    expect(await screen.findByText(/寄せました/)).toBeInTheDocument();
+    expect(screen.getByText(/1人/)).toBeInTheDocument();
     expect(loadSharedMock).toHaveBeenCalledTimes(2);
   });
 });
