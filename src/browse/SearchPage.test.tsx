@@ -1,16 +1,24 @@
 // SearchPage の状態（未検索／検索中／結果あり・0件／失敗）を検証する。
-// 投稿の読み込み層（browse/search-feed）はモックし、島の表示分岐だけを見る。
-// 場所の絞り込みは純粋関数（browse/search）＋定義の正本（PLACES）で実際に動かす。
-const { loadSearchPostsMock } = vi.hoisted(() => ({
+// 投稿の読み込み層（browse/search-feed）と統合一覧の取得
+// （browse/place-definitions）はモックし、島の表示分岐だけを見る。
+// 場所の絞り込みは純粋関数（browse/search）で実際に動かす。
+const { loadSearchPostsMock, loadMergedPlacesMock } = vi.hoisted(() => ({
   loadSearchPostsMock: vi.fn(),
+  loadMergedPlacesMock: vi.fn(),
 }));
 
 vi.mock("./search-feed.ts", () => ({
   loadSearchPosts: loadSearchPostsMock,
 }));
 
+vi.mock("./place-definitions.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./place-definitions.ts")>();
+  return { ...actual, loadMergedPlacesShared: loadMergedPlacesMock };
+});
+
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PLACES } from "../data/places.ts";
 import SearchPage from "./SearchPage.tsx";
 import type { PhotoPost } from "./parse.ts";
 
@@ -65,6 +73,8 @@ function searchFor(container: HTMLElement, value: string) {
 describe("SearchPage", () => {
   beforeEach(() => {
     loadSearchPostsMock.mockReset();
+    loadMergedPlacesMock.mockReset();
+    loadMergedPlacesMock.mockResolvedValue(PLACES);
   });
 
   it("未検索では案内を出す", () => {
@@ -88,6 +98,23 @@ describe("SearchPage", () => {
     const img = await screen.findByRole("img");
     expect(img).toHaveAttribute("src", "https://example.com/daiei.jpg");
     expect(loadSearchPostsMock).toHaveBeenCalledWith("ダイエー");
+  });
+
+  it("定義イベントで追加された場所も探せて、汎用ページへリンクする", async () => {
+    const addedPlace = {
+      id: "e".repeat(64),
+      name: "旧・山田商店",
+      eraNote: "1998年閉店",
+      facets: [{ id: "facet-1", label: "北面" }],
+    };
+    loadMergedPlacesMock.mockResolvedValue([...PLACES, addedPlace]);
+    loadSearchPostsMock.mockResolvedValue([]);
+    const { container } = render(<SearchPage />);
+    // 統合一覧の取得を反映させる。
+    await act(async () => {});
+    searchFor(container, "山田商店");
+    const link = await screen.findByRole("link", { name: /旧・山田商店/ });
+    expect(link).toHaveAttribute("href", `/place/?id=${addedPlace.id}`);
   });
 
   it("投稿の取得が終わるまでは検索中を出す", async () => {

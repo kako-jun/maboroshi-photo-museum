@@ -91,27 +91,5 @@ const { place } = Astro.props;
   </body>
 </html>
 
-<style>
-  /* 見出し（.place-head）と下部タブは global.css の共用スタイルを使う。
-     ここには、この場所への投稿導線（金の主要CTA）だけを置く。 */
-  .post-cta {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    height: 52px;
-    margin: 0 16px 16px;
-    border: 3px solid #fff;
-    border-radius: 12px;
-    box-shadow: 0 0 0 3px #05081c;
-    font-weight: 700;
-    font-size: 16.5px;
-    color: var(--gold-ink);
-    background: linear-gradient(180deg, #ffe97a, var(--gold) 60%, var(--gold2));
-    text-decoration: none;
-  }
-  .post-cta svg {
-    flex: none;
-    display: block;
-  }
-</style>
+<!-- 見出し（.place-head）・投稿導線（.post-cta）・下部タブはすべて
+     global.css の共用スタイルを使うため、このページ固有の style は持たない。 -->

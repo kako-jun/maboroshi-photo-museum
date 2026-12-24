@@ -1,12 +1,16 @@
 // 場所のピン（座標）の導出。純粋関数＋取得の合成。
 //
 // 決定事項（kako、2026-12-24）: 座標は場所に付く（1場所1ピン）。
-// 場所のピンの出どころは2つあり、優先順位は次のとおり（規約の正本は
+// 場所のピンの出どころは3つあり、優先順位は次のとおり（規約の正本は
 // docs/architecture.md の「場所のピン」）:
 //   1. 場所定義（data/places.ts）の location（確認済みの座標）
-//   2. その場所の写真投稿で最も古くに採用された place-location タグ
+//   2. 場所の定義イベント（スライス19）に載せられた place-location タグ
+//      （解釈時に Place.location へ入る。browse/place-definitions.ts）
+//   3. その場所の写真投稿で最も古くに採用された place-location タグ
 // 定義に座標の無い場所でも、誰かの投稿でピンが採用されれば地図に出る。
 // 導出はクライアント側で投稿イベントから都度行う（定義と実行時状態の分離）。
+// このモジュールの導出が扱うのは 3 だけで、1 と 2 は Place.location として
+// 定義側に載るため、resolvePlaceLocation は「定義の座標 ?? 導出」で足りる。
 
 import type { Place, PlaceLocation } from "../data/places.ts";
 import { fetchTaggedEvents } from "../nostr/client.ts";

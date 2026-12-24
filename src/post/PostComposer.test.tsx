@@ -144,6 +144,45 @@ describe("PostComposer", () => {
     expect((screen.getByLabelText("場所") as HTMLSelectElement).value).toBe("daiei-kanazawa");
   });
 
+  it("イベントIDの ?place= は統合一覧の取得まで保たれ、引けなければ先頭の場所に落ちる", async () => {
+    storeDummyKey();
+    window.history.replaceState(null, "", `/post/?place=${"f".repeat(64)}`);
+    render(<PostComposer />);
+    const select = screen.getByLabelText("場所") as HTMLSelectElement;
+    // 取得が終わるまでは、指定されたイベントIDが選択されたままになる
+    expect(select.value).toBe("f".repeat(64));
+    // 取得（モックは空）で実在しないと分かれば、先頭の場所に落ちる
+    await waitFor(() => {
+      expect(select.value).toBe("daiei-kanazawa");
+    });
+  });
+
+  it("「場所を追加する」を選ぶと登録フォームが開き、登録した場所が選択されて投稿に戻る", async () => {
+    storeDummyKey();
+    render(<PostComposer />);
+    fireEvent.change(screen.getByLabelText("場所"), {
+      target: { value: "__add_place__" },
+    });
+    // 登録フォームがその場で開く（場所の選択はまだ変わらない）
+    const nameInput = await screen.findByLabelText("場所の名前");
+    expect((screen.getByLabelText("場所") as HTMLSelectElement).value).toBe("daiei-kanazawa");
+    fireEvent.change(nameInput, { target: { value: "旧・山田商店" } });
+    fireEvent.click(screen.getByRole("button", { name: "場所を追加する" }));
+
+    await waitFor(() => {
+      expect(publishMock).toHaveBeenCalledTimes(1);
+    });
+    const published = publishMock.mock.calls[0]?.[0] as NostrEvent;
+    expect(published.tags).toContainEqual(["place-name", "旧・山田商店"]);
+    // 登録した場所が選択された状態で投稿フォームに戻る（フォームは閉じる）
+    await waitFor(() => {
+      expect((screen.getByLabelText("場所") as HTMLSelectElement).value).toBe(published.id);
+    });
+    expect(screen.queryByLabelText("場所の名前")).not.toBeInTheDocument();
+    // 面の選択肢は、新しい場所の面（標準セット）になっている
+    expect(screen.getByRole("option", { name: "内部" })).toBeInTheDocument();
+  });
+
   it("写真を選んで投稿すると、place/face/imeta 付きイベントが publish され、場所ページへのリンクが出る", async () => {
     storeDummyKey();
     render(<PostComposer />);

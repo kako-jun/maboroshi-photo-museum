@@ -1,0 +1,83 @@
+// DynamicPlacePage（定義イベントで追加された場所の汎用ページ）の状態を検証する。
+// 統合一覧の取得（browse/place-definitions）と実データ欄の取得
+// （browse/place-feed）はモックし、定義の解決と画面の組み立てだけを見る。
+const { loadMergedPlacesMock, loadPlacePostsMock } = vi.hoisted(() => ({
+  loadMergedPlacesMock: vi.fn(),
+  loadPlacePostsMock: vi.fn(),
+}));
+
+vi.mock("./place-definitions.ts", () => ({
+  loadMergedPlaces: loadMergedPlacesMock,
+}));
+
+vi.mock("./place-feed.ts", () => ({
+  loadPlacePosts: loadPlacePostsMock,
+}));
+
+import { render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PLACES, type Place } from "../data/places.ts";
+import DynamicPlacePage from "./DynamicPlacePage.tsx";
+
+const ADDED_PLACE: Place = {
+  id: "d".repeat(64),
+  name: "旧・山田商店",
+  eraNote: "1998年閉店",
+  facets: [{ id: "facet-1", label: "北面" }],
+};
+
+describe("DynamicPlacePage", () => {
+  beforeEach(() => {
+    loadMergedPlacesMock.mockReset();
+    loadPlacePostsMock.mockReset();
+    loadPlacePostsMock.mockResolvedValue({ posts: [], metas: [] });
+    window.history.replaceState(null, "", "/place/");
+  });
+
+  it("定義イベントの場所は、定義を引いて見出しと投稿導線と実データ欄を出す", async () => {
+    loadMergedPlacesMock.mockResolvedValue([...PLACES, ADDED_PLACE]);
+    window.history.replaceState(null, "", `/place/?id=${ADDED_PLACE.id}`);
+    render(<DynamicPlacePage />);
+    expect(await screen.findByRole("heading", { name: "旧・山田商店" })).toBeInTheDocument();
+    expect(screen.getByText("1998年閉店")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /この場所に写真を投稿する/ })).toHaveAttribute(
+      "href",
+      `/post/?place=${ADDED_PLACE.id}`,
+    );
+    // 実データ欄（PlaceDetail）が、その場所の投稿取得で描かれる
+    expect(
+      await screen.findByText(/この場所の写真はまだ集まっていません/),
+    ).toBeInTheDocument();
+    expect(loadPlacePostsMock).toHaveBeenCalledWith(ADDED_PLACE.id);
+    expect(document.title).toBe("旧・山田商店 | まぼろし写真館");
+  });
+
+  it("組み込みの場所は取得を待たずに定義から描く", async () => {
+    loadMergedPlacesMock.mockReturnValue(new Promise(() => {}));
+    window.history.replaceState(null, "", "/place/?id=daiei-kanazawa");
+    render(<DynamicPlacePage />);
+    expect(await screen.findByRole("heading", { name: "金沢・ダイエー跡" })).toBeInTheDocument();
+    expect(loadMergedPlacesMock).not.toHaveBeenCalled();
+  });
+
+  it("定義が引けない ID は「見つかりませんでした」を出す", async () => {
+    loadMergedPlacesMock.mockResolvedValue(PLACES);
+    window.history.replaceState(null, "", `/place/?id=${"f".repeat(64)}`);
+    render(<DynamicPlacePage />);
+    expect(await screen.findByText(/場所が見つかりませんでした/)).toBeInTheDocument();
+  });
+
+  it("ID が無ければ「見つかりませんでした」を出す", async () => {
+    render(<DynamicPlacePage />);
+    expect(await screen.findByText(/場所が見つかりませんでした/)).toBeInTheDocument();
+    expect(loadMergedPlacesMock).not.toHaveBeenCalled();
+  });
+
+  it("取得失敗時は再読み込みできる失敗表示を出す", async () => {
+    loadMergedPlacesMock.mockRejectedValue(new Error("no relay reachable"));
+    window.history.replaceState(null, "", `/place/?id=${ADDED_PLACE.id}`);
+    render(<DynamicPlacePage />);
+    expect(await screen.findByText(/場所を読み込めませんでした/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "もう一度読み込む" })).toBeInTheDocument();
+  });
+});

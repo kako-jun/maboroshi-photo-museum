@@ -1,27 +1,29 @@
 // トップの活動ログ（React 島）。メッセージウィンドウの体裁で、最近の投稿を
 // 「▶ ○○さんが 〈場所名〉 に写真を ○枚 寄せました」の形で新しい順に最大5件出す。
 // 導出は browse/gathering.ts の buildActivityLog、取得は場所カードと共有の
-// loadAllPlacePostsShared を使う。投稿が無いときは誘いの1行を出す。
-// 取得失敗時は静かに出さない（場所カード側が失敗表示を持つ）。
+// loadAllPlaceDataShared を使う（場所名は統合した場所一覧から引くため、
+// 定義イベントで追加された場所の投稿もログに出る）。投稿が無いときは
+// 誘いの1行を出す。取得失敗時は静かに出さない（場所カード側が失敗表示を持つ）。
 
 import { useEffect, useState } from "react";
-import type { Place } from "../data/places.ts";
 import { buildActivityLog, type ActivityEntry } from "./gathering.ts";
-import { loadAllPlacePostsShared } from "./place-feed.ts";
+import { loadAllPlaceDataShared } from "./place-feed.ts";
 
 type LogState =
   | { status: "loading" }
   | { status: "error" }
   | { status: "ready"; entries: ActivityEntry[] };
 
-export default function ActivityLog({ places }: { places: readonly Place[] }) {
+export default function ActivityLog() {
   const [state, setState] = useState<LogState>({ status: "loading" });
 
   useEffect(() => {
     let cancelled = false;
-    loadAllPlacePostsShared()
-      .then((byPlace) => {
-        if (!cancelled) setState({ status: "ready", entries: buildActivityLog(byPlace, places) });
+    loadAllPlaceDataShared()
+      .then((data) => {
+        if (!cancelled) {
+          setState({ status: "ready", entries: buildActivityLog(data.byPlace, data.places) });
+        }
       })
       .catch(() => {
         if (!cancelled) setState({ status: "error" });
@@ -29,7 +31,7 @@ export default function ActivityLog({ places }: { places: readonly Place[] }) {
     return () => {
       cancelled = true;
     };
-  }, [places]);
+  }, []);
 
   if (state.status === "error") return null;
 

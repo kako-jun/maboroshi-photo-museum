@@ -2,23 +2,27 @@
 // 全場所ぶんの写真投稿をまとめて取得し、場所ごとの復元ゲージ（実投稿から算出）と
 // 協力の様子（みんなで集めた面・協力者数・最新の寄せ手）をカードで出す。
 // 読み込み中はカードの骨組み、取得失敗時は数値を出さず短い注記に倒す。
-// 場所の定義は data/places.ts が正本で、ここでは props で受け取るだけ。
-// 取得はトップの他の島（協力ストリップ・活動ログ）と共有の
-// loadAllPlacePostsShared を使い、集計は browse/gathering.ts の純粋関数に寄せる。
+// 場所の一覧は「組み込み定義＋定義イベント」の統合（place-feed の
+// loadAllPlaceDataShared が同じ取得から返す）で、利用者が追加した場所も
+// カードに出る。一覧の末尾には場所の追加導線（AddPlaceForm）を置く。
+// 取得はトップの他の島（協力ストリップ・活動ログ）と共有し、集計は
+// browse/gathering.ts の純粋関数に寄せる。
 // 意匠は global.css の .card 系（ドラクエ風テーマのウィンドウ）を使う。
 
 import { useEffect, useState } from "react";
 import type { Place } from "../data/places.ts";
+import AddPlaceForm from "../post/AddPlaceForm.tsx";
 import { computeGauge, type GaugeStatus } from "../state/gauge.ts";
 import { summarizePlaceGathering, type PlaceGathering } from "./gathering.ts";
-import { loadAllPlacePostsShared, type PlacePosts } from "./place-feed.ts";
+import { loadAllPlaceDataShared, type AllPlaceData, type PlacePosts } from "./place-feed.ts";
+import { placePageHref } from "./place-definitions.ts";
 
 const EMPTY_POSTS: PlacePosts = { posts: [], metas: [] };
 
 type CardsState =
   | { status: "loading" }
   | { status: "error" }
-  | { status: "ready"; byPlace: ReadonlyMap<string, PlacePosts> };
+  | { status: "ready"; data: AllPlaceData };
 
 interface PlaceCardData {
   place: Place;
@@ -29,13 +33,14 @@ interface PlaceCardData {
 export default function PlaceCards({ places }: { places: readonly Place[] }) {
   const [state, setState] = useState<CardsState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [showAddForm, setShowAddForm] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setState({ status: "loading" });
-    loadAllPlacePostsShared()
-      .then((byPlace) => {
-        if (!cancelled) setState({ status: "ready", byPlace });
+    loadAllPlaceDataShared()
+      .then((data) => {
+        if (!cancelled) setState({ status: "ready", data });
       })
       .catch(() => {
         if (!cancelled) setState({ status: "error" });
@@ -77,8 +82,8 @@ export default function PlaceCards({ places }: { places: readonly Place[] }) {
     );
   }
 
-  const cards: PlaceCardData[] = places.map((place) => {
-    const entry = state.byPlace.get(place.id) ?? EMPTY_POSTS;
+  const cards: PlaceCardData[] = state.data.places.map((place) => {
+    const entry = state.data.byPlace.get(place.id) ?? EMPTY_POSTS;
     return {
       place,
       gauge: computeGauge(place, entry.metas),
@@ -106,6 +111,18 @@ export default function PlaceCards({ places }: { places: readonly Place[] }) {
           ))}
         </>
       )}
+      <div className="win add-place-entry">
+        {showAddForm ? (
+          <AddPlaceForm onCancel={() => setShowAddForm(false)} />
+        ) : (
+          <>
+            <p className="add-place-lead">集めたい場所は、どなたでも追加できます。</p>
+            <button type="button" className="post-secondary" onClick={() => setShowAddForm(true)}>
+              場所を追加する
+            </button>
+          </>
+        )}
+      </div>
     </>
   );
 }
@@ -113,7 +130,7 @@ export default function PlaceCards({ places }: { places: readonly Place[] }) {
 function PlaceCard({ card }: { card: PlaceCardData }) {
   const { place, gauge, gathering } = card;
   return (
-    <a className="card" href={`/place/${place.id}/`}>
+    <a className="card" href={placePageHref(place)}>
       <div className="info">
         <div className="name">{place.name}</div>
         <div className="sub">{gauge.isUnlocked ? "幻想モード解放済み" : place.eraNote}</div>
