@@ -98,6 +98,12 @@ body::before {
   margin: 20px 16px 14px;
 }
 .back {
+  /* 矢印と文言を常に1行に収める（スライス44）: Tailwind の preflight が
+     svg を display:block にするため、インラインのままだと SVG の直後で
+     改行してしまう。inline-flex で割れない並びにする。 */
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
   font-size: 13.5px;
   font-weight: 400;
   color: var(--sub);
@@ -105,11 +111,12 @@ body::before {
 }
 /* 戻るリンクの矢印（スライス43）: テキスト文字「←」ではなく描き起こした SVG。
    色は .back の color（--sub）を currentColor で継ぎ、大きさも文字サイズに合わせる。
-   線はグリフの細さにならないよう太めに描き（viewBox 24 に対して 3）、角は丸める。 */
+   線はグリフの細さにならないよう太めに描き（viewBox 24 に対して 3）、角は丸める。
+   縦位置は .back の align-items:center で揃える（スライス44）。 */
 .back-arrow {
+  flex: none;
   width: 1.05em;
   height: 1.05em;
-  vertical-align: -0.16em;
   margin-right: 0.3em;
 }
 .place-head h1,
