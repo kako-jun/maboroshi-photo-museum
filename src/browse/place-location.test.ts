@@ -138,7 +138,7 @@ describe("derivePlaceLocations", () => {
 
 describe("resolvePlaceLocation", () => {
   function place(partial: Partial<Place> & { id: string }): Place {
-    return { name: partial.id, eraNote: "", facets: [], ...partial };
+    return { name: partial.id, eraNote: "", ...partial };
   }
 
   it("定義の座標があれば導出より優先する", () => {

@@ -23,14 +23,13 @@ const ADDED_PLACE: Place = {
   id: "d".repeat(64),
   name: "旧・山田商店",
   eraNote: "1998年閉店",
-  facets: [{ id: "facet-1", label: "北面" }],
 };
 
 describe("DynamicPlacePage", () => {
   beforeEach(() => {
     loadMergedPlacesMock.mockReset();
     loadPlacePostsMock.mockReset();
-    loadPlacePostsMock.mockResolvedValue({ posts: [], metas: [] });
+    loadPlacePostsMock.mockResolvedValue({ posts: [], });
     window.history.replaceState(null, "", "/place/");
   });
 

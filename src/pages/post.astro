@@ -2,7 +2,7 @@
 import "../styles/global.css";
 import PostComposer from "../post/PostComposer.tsx";
 
-// 投稿ページ。場所・面の選択、写真のアップロード、署名と publish は
+// 投稿ページ。場所の選択、写真のアップロード、署名と publish は
 // PostComposer 島がブラウザ側で行う（鍵・File・リレー接続がブラウザ専用のため client:only）。
 ---
 
@@ -14,7 +14,7 @@ import PostComposer from "../post/PostComposer.tsx";
     <title>写真を投稿する | まぼろし写真館</title>
     <meta
       name="description"
-      content="もう行けない場所の写真を投稿するページです。場所と写っている面を選んで写真を送ると、Nostrに残ります。"
+      content="もう行けない場所の写真を投稿するページです。場所を選んで写真を送ると、Nostrに残ります。"
     />
     <link rel="icon" type="image/webp" href="/assets/top-shashinkan.webp" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -28,7 +28,7 @@ import PostComposer from "../post/PostComposer.tsx";
     <meta property="og:title" content="写真を投稿する | まぼろし写真館" />
     <meta
       property="og:description"
-      content="もう行けない場所の写真を投稿するページです。場所と写っている面を選んで写真を送ると、Nostrに残ります。"
+      content="もう行けない場所の写真を投稿するページです。場所を選んで写真を送ると、Nostrに残ります。"
     />
     <meta
       property="og:image"
@@ -39,7 +39,7 @@ import PostComposer from "../post/PostComposer.tsx";
     <header class="place-head">
       <a class="back" href="/">← 場所の一覧へ</a>
       <h1>写真を投稿する</h1>
-      <p class="era">場所と、写っている面を選んでください。面が集まると、その場所がよみがえります。</p>
+      <p class="era">場所を選んで、写真を送ってください。写真が集まると、その場所がよみがえります。</p>
     </header>
 
     <PostComposer client:only="react" />

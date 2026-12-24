@@ -125,7 +125,8 @@ describe("PostComposer", () => {
     fireEvent.click(screen.getByRole("button", { name: "新しい鍵を作る" }));
     expect(hasStoredKey()).toBe(true);
     expect(screen.getByLabelText("場所")).toBeInTheDocument();
-    expect(screen.getByLabelText("写っている面")).toBeInTheDocument();
+    // 投稿は「場所＋写真」だけ。面の選択は無い（2026-12-24 に全廃）
+    expect(screen.queryByLabelText("写っている面")).not.toBeInTheDocument();
   });
 
   it("場所ページから引き継いだ ?place= が初期選択になる", () => {
@@ -133,8 +134,6 @@ describe("PostComposer", () => {
     window.history.replaceState(null, "", "/post/?place=kosaka-station");
     render(<PostComposer />);
     expect((screen.getByLabelText("場所") as HTMLSelectElement).value).toBe("kosaka-station");
-    // その場所の面が選べる。
-    expect(screen.getByRole("option", { name: "駅舎" })).toBeInTheDocument();
   });
 
   it("定義に無い ?place= は先頭の場所に落ちる", () => {
@@ -179,15 +178,14 @@ describe("PostComposer", () => {
       expect((screen.getByLabelText("場所") as HTMLSelectElement).value).toBe(published.id);
     });
     expect(screen.queryByLabelText("場所の名前")).not.toBeInTheDocument();
-    // 面の選択肢は、新しい場所の面（標準セット）になっている
-    expect(screen.getByRole("option", { name: "内部" })).toBeInTheDocument();
+    // 戻った投稿フォームにも面の選択は無い
+    expect(screen.queryByLabelText("写っている面")).not.toBeInTheDocument();
   });
 
-  it("写真を選んで投稿すると、place/face/imeta 付きイベントが publish され、場所ページへのリンクが出る", async () => {
+  it("写真を選んで投稿すると、place/imeta 付きイベントが publish され、場所ページへのリンクが出る", async () => {
     storeDummyKey();
     render(<PostComposer />);
 
-    fireEvent.change(screen.getByLabelText("写っている面"), { target: { value: "north" } });
     const file = new File([new Uint8Array([1, 2, 3])], "photo.jpg", { type: "image/jpeg" });
     fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
       target: { files: [file] },
@@ -210,7 +208,8 @@ describe("PostComposer", () => {
     expect(published.kind).toBe(1);
     expect(published.tags).toContainEqual(["t", "maboroshi-photo-museum"]);
     expect(published.tags).toContainEqual(["place", "daiei-kanazawa"]);
-    expect(published.tags).toContainEqual(["face", "north"]);
+    // 写真ごとの属性タグ（face など）は付けない
+    expect(published.tags.some((tag) => tag[0] === "face")).toBe(false);
     expect(published.tags).toContainEqual([
       "imeta",
       "url https://image.nostr.build/uploaded.jpg",

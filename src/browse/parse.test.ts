@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { NostrEvent } from "../nostr/types.ts";
-import { computeGauge, type PlaceDefinition } from "../state/gauge.ts";
 import {
   extractContentImageUrls,
   extractImageUrls,
   extractImetaImageUrls,
   firstTagValue,
   formatDateTime,
-  parsePhotoMeta,
+  parsePhotoPlaceId,
   parsePhotoPost,
   shortPubkey,
 } from "./parse.ts";
@@ -265,87 +264,38 @@ describe("firstTagValue", () => {
   });
 });
 
-describe("parsePhotoMeta", () => {
-  it("place / face タグから PhotoMeta を作る", () => {
-    const meta = parsePhotoMeta(
-      event({
-        id: "id-9",
-        tags: [
-          ["t", "maboroshi-photo-museum"],
-          ["place", "daiei-kanazawa"],
-          ["face", "north"],
-        ],
-      }),
-    );
-    expect(meta).toEqual({ id: "id-9", placeId: "daiei-kanazawa", facetId: "north" });
+describe("parsePhotoPlaceId", () => {
+  it("place タグから場所IDを取り出す", () => {
+    expect(
+      parsePhotoPlaceId(
+        event({
+          tags: [
+            ["t", "maboroshi-photo-museum"],
+            ["place", "daiei-kanazawa"],
+          ],
+        }),
+      ),
+    ).toBe("daiei-kanazawa");
   });
 
   it("place タグが無ければ null（場所に属さない投稿）", () => {
-    expect(parsePhotoMeta(event({ tags: [["face", "north"]] }))).toBeNull();
-    expect(parsePhotoMeta(event({ tags: [] }))).toBeNull();
+    expect(parsePhotoPlaceId(event({ tags: [] }))).toBeNull();
   });
 
   it("place タグの値が空なら null", () => {
-    expect(parsePhotoMeta(event({ tags: [["place", ""]] }))).toBeNull();
+    expect(parsePhotoPlaceId(event({ tags: [["place", ""]] }))).toBeNull();
   });
 
-  it("face タグが無ければ facetId は空文字（写真として数えるがゲージには数えない）", () => {
-    const meta = parsePhotoMeta(event({ tags: [["place", "daiei-kanazawa"]] }));
-    expect(meta).toEqual({ id: "event-id", placeId: "daiei-kanazawa", facetId: "" });
-  });
-
-  it("定義外の面IDでもそのまま返す（数えない判定は computeGauge の責務）", () => {
-    const meta = parsePhotoMeta(
-      event({
-        tags: [
-          ["place", "daiei-kanazawa"],
-          ["face", "roof"],
-        ],
-      }),
-    );
-    expect(meta?.facetId).toBe("roof");
-  });
-
-  it("ゲージとの組み合わせ: face 無し・定義外の面は充足に数えず、定義内の面だけが埋まる", () => {
-    const definition: PlaceDefinition = {
-      id: "daiei-kanazawa",
-      name: "金沢・ダイエー跡",
-      facets: [
-        { id: "north", label: "北面" },
-        { id: "south", label: "南面" },
-      ],
-    };
-    const events = [
-      event({ id: "a", tags: [["place", "daiei-kanazawa"]] }),
-      event({
-        id: "b",
-        tags: [
-          ["place", "daiei-kanazawa"],
-          ["face", "roof"],
-        ],
-      }),
-      event({
-        id: "c",
-        tags: [
-          ["place", "daiei-kanazawa"],
-          ["face", "north"],
-        ],
-      }),
-      event({
-        id: "d",
-        tags: [
-          ["place", "saigawa-pool"],
-          ["face", "south"],
-        ],
-      }),
-    ];
-    const metas = events
-      .map((e) => parsePhotoMeta(e))
-      .filter((m) => m !== null)
-      .filter((m) => m.placeId === definition.id);
-    const gauge = computeGauge(definition, metas);
-    expect(gauge.filledFacetIds).toEqual(["north"]);
-    expect(gauge.remainingFacetIds).toEqual(["south"]);
-    expect(gauge.percent).toBe(50);
+  it("写真ごとの属性タグ（face など）が付いていても読まず、場所だけを見る", () => {
+    expect(
+      parsePhotoPlaceId(
+        event({
+          tags: [
+            ["place", "daiei-kanazawa"],
+            ["face", "north"],
+          ],
+        }),
+      ),
+    ).toBe("daiei-kanazawa");
   });
 });

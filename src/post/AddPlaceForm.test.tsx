@@ -1,5 +1,5 @@
 // AddPlaceForm の振る舞い（鍵の用意ゲート／検証／定義イベントの公開／
-// 面の編集／EXIF 初期位置）を検証する。公開層（nostr/client）と地図
+// EXIF 初期位置）を検証する。公開層（nostr/client）と地図
 // ピッカーはモックし、署名は実物の鍵（ダミー）で実際に行う。
 const { publishMock } = vi.hoisted(() => ({
   publishMock: vi.fn((..._args: unknown[]) => Promise.resolve()),
@@ -72,22 +72,13 @@ describe("AddPlaceForm", () => {
     expect(published.kind).toBe(1);
     expect(published.tags).toContainEqual(["place-name", "旧・山田商店"]);
     expect(published.tags).toContainEqual(["place-era", "1998年閉店"]);
-    // 標準の面セットが初期値として載る
-    expect(published.tags).toContainEqual(["place-facet", "北面"]);
-    expect(published.tags).toContainEqual(["place-facet", "内部"]);
+    // 定義が持つのは名前・時代メモ・ピンだけ（面のタグは付けない）
+    expect(published.tags.some((tag) => tag[0] === "place-facet")).toBe(false);
     // 場所 ID は署名済みイベントの id で、onAdded の場所と一致する
     const added = onAdded.mock.calls[0]?.[0];
     expect(added?.id).toBe(published.id);
     expect(added?.name).toBe("旧・山田商店");
-    expect(added?.facets.map((facet) => facet.id)).toEqual([
-      "facet-1",
-      "facet-2",
-      "facet-3",
-      "facet-4",
-      "facet-5",
-      "facet-6",
-      "facet-7",
-    ]);
+    expect(added?.eraNote).toBe("1998年閉店");
     // 完了表示には投稿画面と場所ページへの導線が出る
     expect(screen.getByText("場所を追加しました。")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "この場所に写真を投稿する" })).toHaveAttribute(
@@ -108,23 +99,12 @@ describe("AddPlaceForm", () => {
     expect(publishMock).not.toHaveBeenCalled();
   });
 
-  it("面は追加・削除・編集でき、最後の1つは削除できない", async () => {
+  it("フォームに面の入力は無い（入力は名前・時代メモ・ピンだけ）", () => {
     storeDummyKey();
     render(<AddPlaceForm />);
-    // 初期値は標準の面セット（7件）
-    expect(screen.getAllByLabelText(/面 \d+ の名前/)).toHaveLength(7);
-    fireEvent.click(screen.getByRole("button", { name: "面を追加する" }));
-    expect(screen.getAllByLabelText(/面 \d+ の名前/)).toHaveLength(8);
-    fireEvent.change(screen.getByLabelText("面 8 の名前"), { target: { value: "屋上" } });
-    fireEvent.click(screen.getByRole("button", { name: "面 1 を削除" }));
-    expect(screen.getAllByLabelText(/面 \d+ の名前/)).toHaveLength(7);
-    expect(screen.getByLabelText("面 7 の名前")).toHaveValue("屋上");
-    // 1つになるまで削除すると、最後の削除ボタンは無効になる
-    for (let i = 0; i < 6; i++) {
-      fireEvent.click(screen.getByRole("button", { name: "面 1 を削除" }));
-    }
-    expect(screen.getAllByLabelText(/面 \d+ の名前/)).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "面 1 を削除" })).toBeDisabled();
+    expect(screen.queryByText("集める面")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/面 \d+ の名前/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "面を追加する" })).not.toBeInTheDocument();
   });
 
   it("ピッカーで置いたピンは定義イベントに place-location として載る", async () => {

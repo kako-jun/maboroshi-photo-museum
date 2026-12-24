@@ -62,7 +62,7 @@ body::before {
 .win,
 .feed-card,
 .card,
-.place-gauge,
+.place-gathering,
 .post-card,
 .search-place {
   background: linear-gradient(180deg, var(--win2), var(--win));
@@ -341,22 +341,6 @@ a.card {
   color: var(--sub);
   margin: 3px 0 10px;
 }
-/* 復元ゲージ（金のバー、白枠の溝）。場所ページの .place-bar と同じ体裁。 */
-.bar,
-.place-bar {
-  height: 16px;
-  border-radius: 8px;
-  background: #05081c;
-  border: 2px solid #fff;
-  overflow: hidden;
-}
-.bar i,
-.place-bar i {
-  display: block;
-  height: 100%;
-  background: linear-gradient(180deg, #ffe97a, var(--gold) 55%, var(--gold2));
-  border-radius: 5px;
-}
 .meta {
   display: flex;
   justify-content: space-between;
@@ -527,60 +511,30 @@ a.card {
   color: var(--sub);
 }
 
-/* 場所ページ（実ゲージ＋その場所の写真）。React 島（PlaceDetail）が描く。
-   投稿カードは .feed-* を共用する。 */
-.place-gauge {
+/* 場所ページ（集まり具合＋その場所の写真）。React 島（PlaceDetail）が描く。
+   投稿カードは .feed-* を共用する。進み具合は写真の枚数で出す
+   （面の充足で測るゲージは 2026-12-24 に全廃）。 */
+.place-gathering {
   margin: 0 16px 12px;
   padding: 14px 16px;
 }
-.place-gauge-head {
+.place-gathering-head {
   display: flex;
   justify-content: space-between;
   font-weight: 700;
   font-size: 15px;
 }
-.place-bar {
-  margin-top: 10px;
+.place-gathering-head b {
+  color: var(--gold);
 }
 .place-coop {
   margin-top: 12px;
 }
-.place-facets {
-  list-style: none;
-  margin: 12px 0 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px 14px;
-  font-size: 14px;
-}
-.place-facets li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--sub);
-}
-.place-facets li.is-filled {
-  color: #fff;
-}
-.place-facet-mark {
-  flex: none;
-  width: 1em;
-  text-align: center;
-  font-weight: 700;
-}
-.place-facets li.is-filled .place-facet-mark {
-  color: var(--gold);
-}
-/* 場所ページのゲージ骨組み（スライス21）。見出し行は flex なので実テキストの
-   行ボックス（1.5em）と高さを揃え、面の印は実表示の1em幅の空きにする。 */
-.skel-gauge-head {
+/* 場所ページの集まり具合の骨組み（スライス21）。見出し行は flex なので
+   実テキストの行ボックス（1.5em）と高さを揃える。 */
+.skel-gathering-head {
   width: 120px;
   height: 1.5em;
-}
-.skel-facet-mark {
-  width: 1em;
-  height: 14px;
 }
 
 /* 投稿ページ（鍵の用意＋投稿フォーム）。React 島（PostComposer）が描く。 */
@@ -902,37 +856,6 @@ a.card {
   margin-left: 8px;
 }
 
-/* 場所追加フォーム（AddPlaceForm 島。投稿画面とトップの場所一覧で共用）の
-   面の編集行。入力欄と削除ボタンを横に並べる。 */
-.add-place-facet {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-}
-.add-place-facet .post-input {
-  flex: 1;
-  min-width: 0;
-  width: auto;
-}
-.add-place-facet-remove {
-  flex: none;
-  font-family: var(--font);
-  font-weight: 700;
-  font-size: 13.5px;
-  color: #fff;
-  background: linear-gradient(180deg, var(--win2), var(--win));
-  border: 2px solid #fff;
-  border-radius: 8px;
-  box-shadow: 0 0 0 2px #05081c;
-  padding: 8px 12px;
-  cursor: pointer;
-}
-.add-place-facet-remove:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
 /* 場所ページの「この場所に写真を投稿する」（金の主要CTA）。
    静的ページ（place/[id]）と動的ページ（place/index）の両方が使うため共用に置く。 */
 .post-cta {
@@ -956,7 +879,7 @@ a.card {
   display: block;
 }
 /* 汎用場所ページ（DynamicPlacePage 島）の読み込み中・失敗時の予約
-   （スライス21）。見出し＋投稿ボタン＋ゲージ＋写真領域の骨組み一式と
+   （スライス21）。見出し＋投稿ボタン＋集まり具合＋写真領域の骨組み一式と
    同じ高さを確保し、失敗表示に切り替わっても高さが変わらないようにする。 */
 .place-page-reserve {
   min-height: 500px;
