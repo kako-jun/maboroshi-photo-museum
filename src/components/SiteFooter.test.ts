@@ -11,13 +11,13 @@ import placeDetailSrc from "../pages/place/[id].astro?raw";
 
 // スライス33: フッタのカウンタとバージョンを、他のアプリ（theo-hayami /
 // hanoba）と同じ作法で固定する。スライス36: カウンタの「○人が訪れた」と
-// いう文言（theo-hayami と同じ）もここで固定する。.astro の frontmatter は
-// vitest で直接実行できないため、hanoba の SiteFooter.test.ts と同じく
-// ソース文字列で検証する（このリポには @types/node が無いため、
-// ?raw インポートで読む）。
+// いう文言（theo-hayami と同じ）もここで固定する。スライス37: フッタは
+// トップページ（タイトルページ）だけに出す（他のページには出さない）。
+// .astro の frontmatter は vitest で直接実行できないため、hanoba の
+// SiteFooter.test.ts と同じくソース文字列で検証する（このリポには
+// @types/node が無いため、?raw インポートで読む）。
 
-const PAGES: Array<[string, string]> = [
-  ["トップ", indexSrc],
+const OTHER_PAGES: Array<[string, string]> = [
   ["地図", mapSrc],
   ["マイページ", meSrc],
   ["投稿", postSrc],
@@ -71,8 +71,12 @@ describe("SiteFooter（スライス33）", () => {
     );
   });
 
-  it.each(PAGES)("%s にフッタが1回だけ、下部タブの上に出る", (_name, src) => {
-    expect(src.match(/<SiteFooter \/>/g)).toHaveLength(1);
-    expect(src.indexOf("<SiteFooter />")).toBeLessThan(src.indexOf("<nav>"));
+  it("トップページにだけフッタが1回、下部タブの上に出る（スライス37）", () => {
+    expect(indexSrc.match(/<SiteFooter \/>/g)).toHaveLength(1);
+    expect(indexSrc.indexOf("<SiteFooter />")).toBeLessThan(indexSrc.indexOf("<nav>"));
+  });
+
+  it.each(OTHER_PAGES)("%s にはフッタを出さない（スライス37）", (_name, src) => {
+    expect(src).not.toContain("SiteFooter");
   });
 });
