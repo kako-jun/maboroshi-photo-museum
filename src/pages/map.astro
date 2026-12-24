@@ -1,5 +1,6 @@
 ---
 import "../styles/global.css";
+import SiteFooter from "../components/SiteFooter.astro";
 import MapPlaceList from "../browse/MapPlaceList.tsx";
 import PlaceMap from "../browse/PlaceMap.tsx";
 import { PLACES } from "../data/places.ts";
@@ -56,6 +57,8 @@ import { PLACES } from "../data/places.ts";
     <h2 class="section-title">場所の一覧</h2>
 
     <MapPlaceList client:load />
+
+    <SiteFooter />
 
     <nav>
       <a href="/">

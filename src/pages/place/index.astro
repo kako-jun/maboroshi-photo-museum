@@ -1,5 +1,6 @@
 ---
 import "../../styles/global.css";
+import SiteFooter from "../../components/SiteFooter.astro";
 import DynamicPlacePage from "../../browse/DynamicPlacePage.tsx";
 
 // 汎用の場所ページ（/place/?id=<場所ID>）。
@@ -29,6 +30,8 @@ import DynamicPlacePage from "../../browse/DynamicPlacePage.tsx";
   </head>
   <body>
     <DynamicPlacePage client:load />
+
+    <SiteFooter />
 
     <nav>
       <a class="active" href="/" aria-current="page">

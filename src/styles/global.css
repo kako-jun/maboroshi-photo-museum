@@ -163,6 +163,19 @@ nav svg {
   display: block;
 }
 
+/* フッタ（全ページ共用、下部タブの上。スライス33）。左に訪問カウンタ、
+   右に版表示を置く小さな1行。カウンタが空でも版表示は右に残るよう、
+   flex の両端配置にする（SiteFooter.astro が描く）。 */
+.site-footer {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 32px 16px 0;
+  font-size: 12px;
+  color: var(--sub);
+}
+
 /* 副ボタン（濃青＋白太枠＋外輪郭）。再読み込み・探す・ファイル選択等で共用。 */
 .feed-retry,
 .search-button,

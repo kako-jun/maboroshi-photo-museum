@@ -1,5 +1,6 @@
 ---
 import "../../styles/global.css";
+import SiteFooter from "../../components/SiteFooter.astro";
 import PlaceDetail from "../../browse/PlaceDetail.tsx";
 import { PLACES, type Place } from "../../data/places.ts";
 
@@ -65,6 +66,8 @@ const { place } = Astro.props;
     </a>
 
     <PlaceDetail client:load place={place} />
+
+    <SiteFooter />
 
     <nav>
       <a class="active" href="/" aria-current="page">

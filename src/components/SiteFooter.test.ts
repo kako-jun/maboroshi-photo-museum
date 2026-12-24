@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { BUILD_DATE, NOSTALGIC_COUNTER_ID } from "../data/build-info.ts";
+import footerSrc from "./SiteFooter.astro?raw";
+import indexSrc from "../pages/index.astro?raw";
+import mapSrc from "../pages/map.astro?raw";
+import meSrc from "../pages/me.astro?raw";
+import postSrc from "../pages/post.astro?raw";
+import searchSrc from "../pages/search.astro?raw";
+import placeIndexSrc from "../pages/place/index.astro?raw";
+import placeDetailSrc from "../pages/place/[id].astro?raw";
+
+// スライス33: フッタのカウンタとバージョンを、他のアプリ（theo-hayami /
+// hanoba）と同じ作法で固定する。.astro の frontmatter は vitest で直接
+// 実行できないため、hanoba の SiteFooter.test.ts と同じくソース文字列で
+// 検証する（このリポには @types/node が無いため、?raw インポートで読む）。
+
+const PAGES: Array<[string, string]> = [
+  ["トップ", indexSrc],
+  ["地図", mapSrc],
+  ["マイページ", meSrc],
+  ["投稿", postSrc],
+  ["探す", searchSrc],
+  ["汎用の場所ページ", placeIndexSrc],
+  ["場所ページ", placeDetailSrc],
+];
+
+describe("SiteFooter（スライス33）", () => {
+  it("カウンタは発行済み ID の Nostalgic counter（total / text）", () => {
+    expect(NOSTALGIC_COUNTER_ID).toBe("maboroshi-photo-museum-eafbecdf");
+    expect(footerSrc).toContain("<nostalgic-counter");
+    expect(footerSrc).toContain("id={NOSTALGIC_COUNTER_ID}");
+    expect(footerSrc).toContain('type="total"');
+    expect(footerSrc).toContain('format="text"');
+  });
+
+  it("読み込みは素の is:inline スクリプトタグ（visit.js）", () => {
+    expect(footerSrc).toContain(
+      '<script is:inline src="https://nostalgic.llll-ll.com/components/visit.js" defer></script>',
+    );
+  });
+
+  it("版表示はビルド日 vYYYY-MM-DD（右端）", () => {
+    expect(footerSrc).toContain("v{BUILD_DATE}");
+    // テスト文脈では define が無いため "dev"、ビルド時は日付が入る。
+    expect(BUILD_DATE === "dev" || /^\d{4}-\d{2}-\d{2}$/.test(BUILD_DATE)).toBe(true);
+  });
+
+  it("カウンタ（左）→版表示（右）の順で並ぶ", () => {
+    // 両端配置（flex + space-between）は global.css の .site-footer が担う。
+    // vitest は CSS インポートを空に差し替えるため、ここでは並び順だけを固定し、
+    // CSS の実在はビルド成果物で確認する。
+    expect(footerSrc).toContain('class="site-footer"');
+    expect(footerSrc).toContain('class="site-footer-counter"');
+    expect(footerSrc).toContain('class="site-footer-version"');
+    expect(footerSrc.indexOf("site-footer-counter")).toBeLessThan(
+      footerSrc.indexOf("site-footer-version"),
+    );
+  });
+
+  it.each(PAGES)("%s にフッタが1回だけ、下部タブの上に出る", (_name, src) => {
+    expect(src.match(/<SiteFooter \/>/g)).toHaveLength(1);
+    expect(src.indexOf("<SiteFooter />")).toBeLessThan(src.indexOf("<nav>"));
+  });
+});
