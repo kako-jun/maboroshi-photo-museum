@@ -1,4 +1,4 @@
-// 鍵まわりの共有 UI（投稿ページの PostComposer と、わたしページの MyPage で共用）。
+// 鍵まわりの共有 UI（投稿ページの PostComposer と、マイページの MyPage で共用）。
 //
 // - useNip07Available: NIP-07 拡張の遅延注入に追随する再検出フック。
 // - KeySetup: 未鍵の初回に出す、鍵の用意フロー（新規作成／NIP-07／nsec 取り込み）。

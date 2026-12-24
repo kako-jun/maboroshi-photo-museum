@@ -2,7 +2,7 @@
 import "../styles/global.css";
 import MyPage from "../me/MyPage.tsx";
 
-// わたしページ。自分の鍵の状態・鍵の操作と、自分の投稿の一覧は
+// マイページ。自分の鍵の状態・鍵の操作と、自分の投稿の一覧は
 // MyPage 島がブラウザ側で行う（鍵・リレー接続がブラウザ専用のため client:only）。
 ---
 
@@ -11,10 +11,10 @@ import MyPage from "../me/MyPage.tsx";
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>わたし | まぼろし写真館</title>
+    <title>マイページ | まぼろし写真館</title>
     <meta
       name="description"
-      content="まぼろし写真館の「わたし」ページです。投稿用の鍵の状態と、自分の投稿を確認できます。"
+      content="まぼろし写真館の「マイページ」ページです。投稿用の鍵の状態と、自分の投稿を確認できます。"
     />
     <link rel="icon" type="image/webp" href="/assets/top-shashinkan.webp" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -25,10 +25,10 @@ import MyPage from "../me/MyPage.tsx";
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://maboroshi-photo-museum.llll-ll.com/me/" />
-    <meta property="og:title" content="わたし | まぼろし写真館" />
+    <meta property="og:title" content="マイページ | まぼろし写真館" />
     <meta
       property="og:description"
-      content="まぼろし写真館の「わたし」ページです。投稿用の鍵の状態と、自分の投稿を確認できます。"
+      content="まぼろし写真館の「マイページ」ページです。投稿用の鍵の状態と、自分の投稿を確認できます。"
     />
     <meta
       property="og:image"
@@ -38,7 +38,7 @@ import MyPage from "../me/MyPage.tsx";
   <body>
     <header class="place-head">
       <a class="back" href="/">← 場所の一覧へ</a>
-      <h1>わたし</h1>
+      <h1>マイページ</h1>
       <p class="era">投稿用の鍵の状態と、自分の投稿を確認できます。</p>
     </header>
 
@@ -63,7 +63,7 @@ import MyPage from "../me/MyPage.tsx";
       </a>
       <a class="active" href="/me/" aria-current="page">
         <span class="icon"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="6" r="3.6" stroke="currentColor" stroke-width="2.2"/><path d="M3 17.5C3.8 13.8 6.6 11.8 10 11.8C13.4 11.8 16.2 13.8 17 17.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span>
-        わたし
+        マイページ
       </a>
     </nav>
   </body>

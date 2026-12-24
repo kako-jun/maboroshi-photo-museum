@@ -1,4 +1,4 @@
-// わたしページの「自分の投稿」の読み込み。取得（nostr/client）と変換（browse/parse）の
+// マイページの「自分の投稿」の読み込み。取得（nostr/client）と変換（browse/parse）の
 // 合成だけを行う（feed.ts / place-feed.ts と同じ作法）。
 
 import { fetchOwnEvents } from "../nostr/client.ts";

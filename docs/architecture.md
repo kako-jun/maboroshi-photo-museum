@@ -33,7 +33,7 @@ src/
   nostr/            # hanoba 流用層: Nostr 購読・投稿・署名。リレー接続の唯一の窓口
   browse/           # 閲覧層: フィード・場所ページ・探す・表示名の解決
   post/             # 投稿層: 投稿画面と鍵まわりの共有部品、前処理の呼び出し
-  me/               # わたしページ: 鍵の状態・操作、自分の投稿、表示名の設定
+  me/               # マイページ: 鍵の状態・操作、自分の投稿、表示名の設定
   revive/           # 蘇生エンジン層: 退色復活・顔マスク（クライアント側完結）
     fade-recovery   #   退色復活（色かぶり除去・WB/コントラスト回復）＝記録の回復
     face-mask       #   顔検出→ぼかし（既定寄り）
@@ -81,11 +81,11 @@ src/
 - 適用順は「退色復活 → 顔マスク」。顔矩形の座標系は、退色復活後の画像（長辺 1440px 上限に縮小された寸法）に一致させる（検出も同じ縮小後の Canvas で行う）。
 - 実装の置き場: 純粋関数は `src/revive/face-mask.ts`（矩形リストへのモザイク適用、DOM 非依存・テスト付き）、検出のアダプタは `src/post/detect-faces.ts`（FaceDetector の薄い型宣言と隔離）、Canvas 適用と検出の下調べ（probe）は `src/post/apply-face-mask.ts`、呼び出しは前処理フック `src/post/preprocess.ts`（有効な矩形がある限り投稿経路で必ず通る）。デコード・縮小・JPEG 化の共通処理は `src/post/image-source.ts` に寄せた（退色復活と共用）。
 
-## わたしページと鍵まわりの共有部品（スライス9、2026-12-24）
+## マイページと鍵まわりの共有部品（スライス9、2026-12-24）
 
-- わたしページは `/me/`（`src/pages/me.astro`＋`src/me/MyPage.tsx`、鍵とリレー接続がブラウザ専用のため `client:only`）。自分の鍵の状態（ローカル鍵／NIP-07／未用意／NIP-07 を選んだのに拡張が無い）を判定し、公開鍵（npub）の表示とコピー、鍵の操作、自分の投稿の一覧を出す。
+- マイページは `/me/`（`src/pages/me.astro`＋`src/me/MyPage.tsx`、鍵とリレー接続がブラウザ専用のため `client:only`）。自分の鍵の状態（ローカル鍵／NIP-07／未用意／NIP-07 を選んだのに拡張が無い）を判定し、公開鍵（npub）の表示とコピー、鍵の操作、自分の投稿の一覧を出す。
 - 鍵の状態判定では、鍵が無い状態で `getPublicKeyHex()` を呼ばない（呼ぶと `getOrCreateSecretKey` 経由で意図せず鍵が作られてしまうため）。呼ぶのはローカル鍵があるか NIP-07 が有効な場合だけ。
-- 鍵まわりの UI 部品は `src/post/KeySetup.tsx` に切り出し、投稿画面（PostComposer）とわたしページで共有する（二重実装にしない）: `KeySetup`（初回の鍵の用意フロー）、`NsecImportForm`（nsec 取り込み）、`NsecBackup`（nsec の控え。details 内の明示操作でのみ表示）、`useNip07Available`（NIP-07 拡張の遅延注入への追随）。鍵そのものの読み書き・署名は `src/nostr/keys.ts` の責務で、部品側は表示と操作だけを持つ。秘密鍵の保存先は `maboroshi:sk`、NIP-07 選択フラグは `maboroshi:useNip07`（いずれも専用キーに分離）。
+- 鍵まわりの UI 部品は `src/post/KeySetup.tsx` に切り出し、投稿画面（PostComposer）とマイページで共有する（二重実装にしない）: `KeySetup`（初回の鍵の用意フロー）、`NsecImportForm`（nsec 取り込み）、`NsecBackup`（nsec の控え。details 内の明示操作でのみ表示）、`useNip07Available`（NIP-07 拡張の遅延注入への追随）。鍵そのものの読み書き・署名は `src/nostr/keys.ts` の責務で、部品側は表示と操作だけを持つ。秘密鍵の保存先は `maboroshi:sk`、NIP-07 選択フラグは `maboroshi:useNip07`（いずれも専用キーに分離）。
 - 既存の鍵がある状態での nsec 取り込みと鍵の作り直しは、投稿に使う鍵が別鍵に切り替わるため二段階確認を挟む。警告文は状態で出し分ける（ローカル鍵＝控えを取っていないと前の鍵に戻れない／NIP-07＝拡張側の鍵は残り、選び直せば戻れる）。
 - 自分の投稿は `client.ts` の `fetchOwnEvents`（`authors` で自分の pubkey に絞る）＋`src/browse/own-feed.ts` の合成で取得し、写真つきカードで新しい順に並べる。読み込み中／0件／取得失敗の3状態を持ち、鍵が無い場合は投稿の代わりに鍵の用意を案内する。
 
@@ -100,7 +100,7 @@ src/
 
 - 表示名の解決: `client.ts` の `fetchProfileEvents` が表示対象の pubkey 群について kind 0 をまとめて取得する（フィルタ `{ kinds: [0], authors: pubkeys, limit: pubkeys.length * 2 }`。著者ごとに別世代が複数リレーから届く前提で limit に余裕を持たせる）。解決は `src/browse/profiles.ts` の純粋関数 `resolveProfileNames` が担い、pubkey ごとに `created_at` 最大の kind 0 を採用して `name` → `display_name` の順に名前を引く。**最新の kind 0 に名前が無ければ、その著者は短縮表示のまま**（古い名前には戻らない）。
 - 各フィードの合成（トップの写真フィード・場所ページ・探す・自分の投稿）は `withAuthorNames` を通して名前を適用する。全場所ぶんを取得する `loadAllPlacePosts` は、プロフィール取得を全場所まとめて1回だけ走らせる。名前の取得に失敗しても投稿表示は壊さず、短縮表示に倒れる（`loadAuthorNames` は失敗時に空の Map を返す）。
-- 表示名の保存（スライス13）: わたしページの編集欄から `profiles.ts` の `saveDisplayName` を使う。空の名前は保存不可（名前の削除は扱わない）。
+- 表示名の保存（スライス13）: マイページの編集欄から `profiles.ts` の `saveDisplayName` を使う。空の名前は保存不可（名前の削除は扱わない）。
   - **他の項目を消さない**: 保存前に自分の最新の kind 0 を取得し、その content の `name` だけを差し替えて公開する（純粋関数 `mergeProfileName`。about・picture 等は保持。壊れた JSON の既存 content は空として扱い name だけにする）。
   - **土台の取得は EOSE 待ちの専用取得**: 読み取り用の取得（部分結果でも前へ進む、最大待ち 4 秒）では、最新の kind 0 を持つリレーの応答が遅れた場合に古い content を土台にして他の項目を消すおそれがある。そのため保存専用の `fetchProfileEventsForSave`（`maxWait = PROFILE_SAVE_MAXWAIT` 15000ms、全リレーの EOSE を待つ）だけを使う。全リレーに接続できず取得に失敗したら、読み取り側とは違い失敗を握らず **throw して保存しない**。
   - 土台の取り出し（`resolveLatestProfileContent`）の最新判定は `created_at` 最大、同点の場合はイベント id の辞書順で大きい方を採る決定的タイブレーク（入力順に左右されない）。
@@ -111,7 +111,7 @@ src/
 - **決定（kako、2026-12-24）**: 日付は**写真ごと**に付き、**必須ではない**。**時刻はなし**（日付だけ。EXIF の時刻部分は読み捨てて保持しない）。座標は場所に付くもので、写真には付けない。
 - EXIF は写真を選んだ時点で、再エンコード（退色復活・顔マスクの JPEG 化で EXIF が消える）**前に原本から読む**。読むのは撮影日（DateTimeOriginal 等）の日付部分と GPS。日付があれば投稿画面の撮影日欄の初期値として採用し、利用者は変更・削除できる（空のまま投稿してよい）。読み取りの成否で投稿は止めない。
 - 保存形式: 投稿イベントの imeta（NIP-92）に `taken <YYYY-MM-DD>` として写真ごとに載せる。正本形式と検証は `src/nostr/photo-date.ts`（`isValidPhotoDate`、実在しない日付は不可）、EXIF 日時文字列からの日付抽出も同ファイル（`photoDateFromExifDateTime`）。イベント構築（`src/nostr/events.ts`）は検証を通った日付だけを載せる（不正な日付は保存しない）。
-- 読み取り側: `src/browse/parse.ts` が imeta の taken を写真ごとの `takenDates` と、メタ行表示用の `takenLabel`（「撮影 1995年5月1日」）に変換し、各カード（フィード・場所ページ・探す・わたしページ）のメタ行に出す。不正な taken は日付なしとして扱う。
+- 読み取り側: `src/browse/parse.ts` が imeta の taken を写真ごとの `takenDates` と、メタ行表示用の `takenLabel`（「撮影 1995年5月1日」）に変換し、各カード（フィード・場所ページ・探す・マイページ）のメタ行に出す。不正な taken は日付なしとして扱う。
 - GPS は読み取り関数（`src/post/exif.ts` の `parseExif` が緯度経度まで返す）だけ用意し、このスライスでは保存も表示もしない。場所のピン設定（スライス16）で、場所のピンの候補提示に使う（下記「場所のピン」参照）。
 - 実装の置き場: EXIF のバイト列パースは `src/post/exif.ts`（JPEG の APP1 のみ対応、壊れた入力でも throw しない純粋関数＋ File アダプタ `readPhotoExif`）。HEIC 等の他形式では日付なしに倒れる。
 
