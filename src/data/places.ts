@@ -8,8 +8,11 @@
 // ["face", "<面ID>"] を付ける（規約の正本は docs/architecture.md の
 // 「投稿タグ規約（place / face）」）。
 //
-// location（緯度経度）は地図スライスで使う任意項目。判明している場所だけが持ち、
-// 不明な場所には値を入れない（推測で埋めない）。
+// location（緯度経度）は地図のピン用の任意項目。判明している場所だけが持ち、
+// 不明な場所には値を入れない（推測で埋めない）。定義に座標の無い場所でも、
+// 投稿で採用された座標（place-location タグ）からピンが導出されることがある
+// （導出規則は docs/architecture.md の「場所のピン」、解決は
+// browse/place-location.ts の resolvePlaceLocation）。
 
 import type { PlaceDefinition } from "../state/gauge.ts";
 

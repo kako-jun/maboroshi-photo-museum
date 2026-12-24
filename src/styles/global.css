@@ -623,3 +623,32 @@ a.card {
   font-weight: 700;
   color: var(--vermillion);
 }
+
+/* 場所ページの小地図（PlaceMiniMap 島。場所のピンだけを出す閲覧専用）。 */
+.place-pin-map {
+  height: 200px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--gauge-bg);
+  margin-bottom: 8px;
+}
+.place-pin-map .leaflet-container {
+  font-family: var(--sans);
+}
+
+/* 投稿画面の場所ピンピッカー（PlacePinPicker 島。タップで置く・ドラッグで動かす）。 */
+.post-pin-map {
+  height: 260px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--gauge-bg);
+  margin: 8px 0;
+}
+.post-pin-map .leaflet-container {
+  font-family: var(--sans);
+}
+.post-pin .post-secondary {
+  margin-left: 8px;
+}

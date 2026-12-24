@@ -104,6 +104,48 @@ describe("buildPhotoPostTemplate", () => {
     }
   });
 
+  it("場所のピンを採用した場合は place-location タグを face の後・imeta の前に載せる", () => {
+    const ev = buildPhotoPostTemplate({
+      placeId: "saigawa-pool",
+      facetId: "poolside",
+      images: [{ url: IMG1 }],
+      placeLocation: { lat: 36.55, lng: 136.65 },
+    });
+    expect(ev.tags).toContainEqual(["place-location", "36.55,136.65"]);
+    const names = ev.tags.map((tag) => tag[0]);
+    expect(names.indexOf("place-location")).toBeGreaterThan(names.indexOf("face"));
+    expect(names.indexOf("place-location")).toBeLessThan(names.indexOf("imeta"));
+  });
+
+  it("場所のピンが無ければ place-location タグを載せない", () => {
+    const ev = buildPhotoPostTemplate({
+      placeId: "saigawa-pool",
+      images: [{ url: IMG1 }],
+    });
+    expect(ev.tags.some((tag) => tag[0] === "place-location")).toBe(false);
+    const withNull = buildPhotoPostTemplate({
+      placeId: "saigawa-pool",
+      images: [{ url: IMG1 }],
+      placeLocation: null,
+    });
+    expect(withNull.tags.some((tag) => tag[0] === "place-location")).toBe(false);
+  });
+
+  it("不正な座標は保存しない（範囲外・NaN）", () => {
+    for (const placeLocation of [
+      { lat: 91, lng: 0 },
+      { lat: 0, lng: 181 },
+      { lat: Number.NaN, lng: 136.65 },
+    ]) {
+      const ev = buildPhotoPostTemplate({
+        placeId: "saigawa-pool",
+        images: [{ url: IMG1 }],
+        placeLocation,
+      });
+      expect(ev.tags.some((tag) => tag[0] === "place-location")).toBe(false);
+    }
+  });
+
   it("場所が空なら throw、写真が0枚なら throw", () => {
     expect(() => buildPhotoPostTemplate({ placeId: "", images: [{ url: IMG1 }] })).toThrow();
     expect(() => buildPhotoPostTemplate({ placeId: "  ", images: [{ url: IMG1 }] })).toThrow();

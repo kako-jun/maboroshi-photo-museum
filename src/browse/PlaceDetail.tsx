@@ -4,22 +4,24 @@
 // 写真は元の色のまま出す（灰色化しない）。意匠は global.css の .place-* / .feed-* を使う。
 
 import { useEffect, useState } from "react";
-import { computeGauge, type PlaceDefinition } from "../state/gauge.ts";
+import type { Place } from "../data/places.ts";
+import { computeGauge } from "../state/gauge.ts";
 import { loadPlacePosts, type PlacePosts } from "./place-feed.ts";
+import PlaceMiniMap from "./PlaceMiniMap.tsx";
 
 type PlaceState =
   | { status: "loading" }
   | { status: "error" }
   | { status: "ready"; data: PlacePosts };
 
-export default function PlaceDetail({ definition }: { definition: PlaceDefinition }) {
+export default function PlaceDetail({ place }: { place: Place }) {
   const [state, setState] = useState<PlaceState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setState({ status: "loading" });
-    loadPlacePosts(definition.id)
+    loadPlacePosts(place.id)
       .then((data) => {
         if (!cancelled) setState({ status: "ready", data });
       })
@@ -29,7 +31,7 @@ export default function PlaceDetail({ definition }: { definition: PlaceDefinitio
     return () => {
       cancelled = true;
     };
-  }, [attempt, definition.id]);
+  }, [attempt, place.id]);
 
   if (state.status === "loading") {
     return <p className="feed-status">写真を集めています…</p>;
@@ -46,12 +48,22 @@ export default function PlaceDetail({ definition }: { definition: PlaceDefinitio
     );
   }
 
-  const { posts, metas } = state.data;
-  const gauge = computeGauge(definition, metas);
+  const { posts, metas, location } = state.data;
+  const gauge = computeGauge(place, metas);
   const filled = new Set(gauge.filledFacetIds);
 
   return (
     <>
+      {location !== undefined && (
+        <section className="place-pin" aria-label="場所のピン">
+          <h2 className="place-section-title">場所のピン</h2>
+          <PlaceMiniMap lat={location.lat} lng={location.lng} name={place.name} />
+          <p className="feed-meta">
+            緯度 {location.lat}、経度 {location.lng}（<a href="/map/">地図で見る</a>）
+          </p>
+        </section>
+      )}
+
       <section className="place-gauge" aria-label="復元ゲージ">
         <div className="place-gauge-head">
           <span>復元ゲージ {gauge.percent}%</span>
@@ -61,7 +73,7 @@ export default function PlaceDetail({ definition }: { definition: PlaceDefinitio
           <i style={{ width: `${gauge.percent}%` }} />
         </div>
         <ul className="place-facets">
-          {definition.facets.map((facet) => {
+          {place.facets.map((facet) => {
             const isFilled = filled.has(facet.id);
             return (
               <li

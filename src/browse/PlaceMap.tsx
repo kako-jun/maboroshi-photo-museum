@@ -3,16 +3,19 @@
 // leaflet 本体も動的 import で読み込む（SSR では window を触らない）。
 // 帰属表示（© OpenStreetMap contributors）は Leaflet の attribution control で出す。
 //
-// ピンは座標（location）を持つ場所だけ（browse/pinnable.ts）。座標は確認できた
-// 場所だけが持つ（現状は金沢・ダイエー跡のみ）。座標のない場所は、地図下の
-// 一覧からのみ入れる。
+// ピンは「定義の座標がある場所」と「投稿から導出された座標がある場所」に立つ
+// （browse/pinnable.ts / place-location.ts）。導出は読み込み時にリレーから
+// 投稿を取得して行い、取得に失敗した場合は定義の座標だけで描く。
+// 座標のない場所は、地図下の一覧からのみ入れる。
 // 意匠は global.css の .map-* を使う。タイル自体は標準のまま、枠とピンで寄せる。
 
 import { useEffect, useRef } from "react";
 import "leaflet/dist/leaflet.css";
 import { findPlace } from "../data/places.ts";
 import type { Place } from "../data/places.ts";
+import { PIN_ICON_ANCHOR, PIN_ICON_HTML, PIN_ICON_SIZE } from "./pin-icon.ts";
 import { pinnablePlaces } from "./pinnable.ts";
+import { loadDerivedPlaceLocations } from "./place-location.ts";
 
 // 初期表示の中心と縮尺。最初の実座標として確認できた金沢・ダイエー跡
 // （data/places.ts の daiei-kanazawa の location）に寄せる。座標の正本は
@@ -23,9 +26,6 @@ export const INITIAL_CENTER: [number, number] = DAIEI_LOCATION
   ? [DAIEI_LOCATION.lat, DAIEI_LOCATION.lng]
   : [36.5613, 136.6562];
 const INITIAL_ZOOM = 13;
-
-// ピンの意匠: 館の朱色のピン（トップのボタンと同じピン形）。
-const PIN_HTML = `<svg width="30" height="40" viewBox="0 0 20 27" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M10 25C10 25 2 15.6 2 9.5C2 5.1 5.6 1.5 10 1.5C14.4 1.5 18 5.1 18 9.5C18 15.6 10 25 10 25Z" fill="#a83e26" stroke="#faf6eb" stroke-width="1.6"/><circle cx="10" cy="9.5" r="3.2" fill="#faf6eb"/></svg>`;
 
 export default function PlaceMap({ places }: { places: readonly Place[] }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -45,12 +45,19 @@ export default function PlaceMap({ places }: { places: readonly Place[] }) {
           '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       }).addTo(map);
 
-      for (const { place, lat, lng } of pinnablePlaces(places)) {
+      // 投稿から導出されるピン（定義に座標の無い場所）。取得に失敗しても
+      // 地図自体は定義の座標だけで使えるため、失敗は握って定義だけに倒す。
+      const derived = await loadDerivedPlaceLocations().catch(
+        () => new Map<string, { lat: number; lng: number }>(),
+      );
+      if (cancelled || map === undefined) return;
+
+      for (const { place, lat, lng } of pinnablePlaces(places, derived)) {
         const icon = L.divIcon({
           className: "map-pin",
-          html: PIN_HTML,
-          iconSize: [30, 40],
-          iconAnchor: [15, 38],
+          html: PIN_ICON_HTML,
+          iconSize: PIN_ICON_SIZE,
+          iconAnchor: PIN_ICON_ANCHOR,
           popupAnchor: [0, -36],
         });
         // ポップアップは DOM で組み立てる（場所名などを HTML 文字列に埋め込まない）。

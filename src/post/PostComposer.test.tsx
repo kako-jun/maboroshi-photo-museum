@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { publishEvent } from "../nostr/client.ts";
+import { fetchTaggedEvents, publishEvent } from "../nostr/client.ts";
 import { hasStoredKey } from "../nostr/keys.ts";
 import { uploadImage } from "../nostr/upload.ts";
 import type { NostrEvent } from "../nostr/types.ts";
@@ -51,7 +51,29 @@ vi.mock("./exif.ts", () => ({
   readPhotoExif: vi.fn(async () => ({ takenDate: null, gps: null })),
 }));
 
+// 地図ピッカー（Leaflet）も差し替える: ボタンで固定の座標を親へ渡すだけの
+// 替え玉にする。Leaflet の操作そのものは扱わない（PlaceMap と同じく、
+// 座標の検証・導出の正しさは nostr/place-location と browse/place-location
+// の責務）。
+vi.mock("./PlacePinPicker.tsx", () => ({
+  default: ({
+    pin,
+    onChange,
+  }: {
+    pin: { lat: number; lng: number } | null;
+    onChange: (pin: { lat: number; lng: number }) => void;
+  }) => (
+    <div>
+      <button type="button" onClick={() => onChange({ lat: 35.5, lng: 136.5 })}>
+        ピッカーでピンを置く
+      </button>
+      <span>{pin === null ? "ピッカー: ピンなし" : `ピッカー: ${pin.lat},${pin.lng}`}</span>
+    </div>
+  ),
+}));
+
 const publishMock = vi.mocked(publishEvent);
+const fetchTaggedMock = vi.mocked(fetchTaggedEvents);
 const uploadMock = vi.mocked(uploadImage);
 const preprocessMock = vi.mocked(preprocessImage);
 const probeMock = vi.mocked(probeImageFile);
@@ -75,6 +97,8 @@ describe("PostComposer", () => {
     window.localStorage.clear();
     window.history.replaceState(null, "", "/post/");
     publishMock.mockClear();
+    fetchTaggedMock.mockReset();
+    fetchTaggedMock.mockResolvedValue([]);
     uploadMock.mockClear();
     preprocessMock.mockClear();
     probeMock.mockClear();
@@ -720,5 +744,153 @@ describe("PostComposer", () => {
       expect(screen.getByText("リレーに届きませんでした")).toBeInTheDocument();
     });
     expect(screen.getByLabelText("場所")).toBeInTheDocument();
+  });
+
+  describe("場所のピン（スライス16）", () => {
+    /** 座標の無い場所（犀川プール）を選ぶ。 */
+    function selectPool() {
+      fireEvent.change(screen.getByLabelText("場所"), { target: { value: "saigawa-pool" } });
+    }
+
+    function addPhoto() {
+      const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+      fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+        target: { files: [file] },
+      });
+    }
+
+    async function submitAndGetPublished(): Promise<NostrEvent> {
+      await waitForDetectionDone();
+      fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
+      await waitFor(() => {
+        expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+      });
+      expect(publishMock).toHaveBeenCalledTimes(1);
+      return publishMock.mock.calls[0]?.[0] as NostrEvent;
+    }
+
+    it("定義に座標のある場所（ダイエー跡）ではピン設定の欄が出ない", async () => {
+      storeDummyKey();
+      exifMock.mockResolvedValue({ takenDate: null, gps: { lat: 36.55, lng: 136.65 } });
+      render(<PostComposer />);
+      addPhoto();
+      // EXIF GPS があっても、既にピンがある場所では候補を提示しない。
+      await waitForDetectionDone();
+      expect(screen.queryByText("場所のピン（任意）")).not.toBeInTheDocument();
+      expect(screen.queryByText(/写真の位置情報から候補があります/)).not.toBeInTheDocument();
+      const published = await submitAndGetPublished();
+      expect(published.tags.some((tag) => tag[0] === "place-location")).toBe(false);
+    });
+
+    it("座標の無い場所では、導出の確認が終わるとピン設定の欄が出る", async () => {
+      storeDummyKey();
+      render(<PostComposer />);
+      selectPool();
+      expect(await screen.findByText("場所のピン（任意）")).toBeInTheDocument();
+      expect(screen.getByText(/にはまだピンがありません/)).toBeInTheDocument();
+      expect(screen.getByText("ピッカー: ピンなし")).toBeInTheDocument();
+    });
+
+    it("導出の取得に失敗しても「ピンなし」としてピン設定の欄が出る", async () => {
+      storeDummyKey();
+      fetchTaggedMock.mockRejectedValue(new Error("リレーに接続できない"));
+      render(<PostComposer />);
+      selectPool();
+      expect(await screen.findByText("場所のピン（任意）")).toBeInTheDocument();
+      expect(screen.getByText(/にはまだピンがありません/)).toBeInTheDocument();
+      expect(screen.getByText("ピッカー: ピンなし")).toBeInTheDocument();
+    });
+
+    it("投稿から導出されたピンが既にある場所では欄が出ない", async () => {
+      storeDummyKey();
+      fetchTaggedMock.mockResolvedValue([
+        {
+          id: "e".repeat(64),
+          pubkey: "0".repeat(64),
+          created_at: 1000,
+          kind: 1,
+          tags: [
+            ["t", "maboroshi-photo-museum"],
+            ["place", "saigawa-pool"],
+            ["place-location", "36.55,136.65"],
+          ],
+          content: "https://example.com/pool.jpg",
+          sig: "s".repeat(128),
+        },
+      ]);
+      render(<PostComposer />);
+      selectPool();
+      await waitFor(() => {
+        expect(fetchTaggedMock).toHaveBeenCalled();
+      });
+      // 導出の確認が終わっても欄は出ない（少し待ってから確認する）。
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByText("場所のピン（任意）")).not.toBeInTheDocument();
+    });
+
+    it("ピンを置かなければ place-location タグは付かない（今回は設定しない）", async () => {
+      storeDummyKey();
+      render(<PostComposer />);
+      selectPool();
+      expect(await screen.findByText("場所のピン（任意）")).toBeInTheDocument();
+      addPhoto();
+      const published = await submitAndGetPublished();
+      expect(published.tags).toContainEqual(["place", "saigawa-pool"]);
+      expect(published.tags.some((tag) => tag[0] === "place-location")).toBe(false);
+    });
+
+    it("ピッカーで置いたピンが place-location タグとして投稿に付く", async () => {
+      storeDummyKey();
+      render(<PostComposer />);
+      selectPool();
+      expect(await screen.findByText("場所のピン（任意）")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "ピッカーでピンを置く" }));
+      expect(screen.getByText("ピッカー: 35.5,136.5")).toBeInTheDocument();
+      expect(screen.getByText(/ピン（緯度,経度）: 35.5,136.5/)).toBeInTheDocument();
+      addPhoto();
+      const published = await submitAndGetPublished();
+      expect(published.tags).toContainEqual(["place-location", "35.5,136.5"]);
+    });
+
+    it("ピンを外すと place-location タグは付かない", async () => {
+      storeDummyKey();
+      render(<PostComposer />);
+      selectPool();
+      expect(await screen.findByText("場所のピン（任意）")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "ピッカーでピンを置く" }));
+      fireEvent.click(screen.getByRole("button", { name: "ピンを外す" }));
+      expect(screen.getByText("ピッカー: ピンなし")).toBeInTheDocument();
+      addPhoto();
+      const published = await submitAndGetPublished();
+      expect(published.tags.some((tag) => tag[0] === "place-location")).toBe(false);
+    });
+
+    it("EXIF GPS の候補を採用すると、その座標が place-location タグとして付く", async () => {
+      storeDummyKey();
+      exifMock.mockResolvedValue({ takenDate: null, gps: { lat: 36.55, lng: 136.65 } });
+      render(<PostComposer />);
+      selectPool();
+      expect(await screen.findByText("場所のピン（任意）")).toBeInTheDocument();
+      addPhoto();
+      expect(await screen.findByText(/写真の位置情報から候補があります/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "この座標をピンにする" }));
+      expect(screen.getByText("ピッカー: 36.55,136.65")).toBeInTheDocument();
+      expect(screen.getByText(/写真の位置情報の候補をピンにしています/)).toBeInTheDocument();
+      const published = await submitAndGetPublished();
+      expect(published.tags).toContainEqual(["place-location", "36.55,136.65"]);
+    });
+
+    it("ピンを設定して投稿すると、続けての投稿では欄が出なくなる", async () => {
+      storeDummyKey();
+      render(<PostComposer />);
+      selectPool();
+      expect(await screen.findByText("場所のピン（任意）")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "ピッカーでピンを置く" }));
+      addPhoto();
+      await submitAndGetPublished();
+      fireEvent.click(screen.getByRole("button", { name: "続けて投稿する" }));
+      // 自分の投稿でピンが立ったので、同じ場所ではもう欄が出ない。
+      expect(screen.queryByText("場所のピン（任意）")).not.toBeInTheDocument();
+    });
   });
 });

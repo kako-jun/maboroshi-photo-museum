@@ -1,6 +1,7 @@
 // イベントテンプレート構築の純粋関数。署名・送信はしない（keys / client の責務）。
 
 import { isValidPhotoDate } from "./photo-date.ts";
+import { formatPlaceLocationValue, isValidPlaceLocation } from "./place-location.ts";
 import { buildAutoTags } from "./tags.ts";
 import type { EventTemplate } from "./types.ts";
 
@@ -67,7 +68,8 @@ export interface PostImage {
  *   1. 自動付与タグ（buildAutoTags: t / client）
  *   2. ["place", "<場所ID>"]（必須。ひも付け規約の正本は docs/architecture.md）
  *   3. ["face", "<面ID>"]（面を指定した場合だけ）
- *   4. 写真ごとの imeta（NIP-92）: ["imeta", "url <URL>", "m <MIME>"?, "taken <撮影日>"?]
+ *   4. ["place-location", "<緯度>,<経度>"]（場所のピンを採用した場合だけ）
+ *   5. 写真ごとの imeta（NIP-92）: ["imeta", "url <URL>", "m <MIME>"?, "taken <撮影日>"?]
  *      taken は撮影日（YYYY-MM-DD、時刻なし）がある写真だけに付く。
  *
  * content は一言（任意・前後の空白は除く）の後に写真 URL を1行ずつ並べる。
@@ -76,12 +78,16 @@ export interface PostImage {
  *
  * - placeId が空なら throw（場所に属さない写真投稿は作らない）。
  * - 写真が0枚なら throw（写真投稿が本分。文字だけの投稿は作らない）。
+ * - placeLocation は場所のピン（座標は場所に付く。写真には付けない）。
+ *   検証を通った座標のときだけタグに載せる（不正な座標は保存しない。
+ *   検証は place-location.ts の isValidPlaceLocation）。
  */
 export function buildPhotoPostTemplate(input: {
   placeId: string;
   facetId?: string | null;
   caption?: string;
   images: readonly PostImage[];
+  placeLocation?: { lat: number; lng: number } | null;
   createdAt?: number;
 }): EventTemplate {
   const placeId = input.placeId.trim();
@@ -96,6 +102,15 @@ export function buildPhotoPostTemplate(input: {
   const facetId = input.facetId?.trim();
   if (facetId !== undefined && facetId !== "") {
     tags.push(["face", facetId]);
+  }
+  if (
+    input.placeLocation != null &&
+    isValidPlaceLocation(input.placeLocation.lat, input.placeLocation.lng)
+  ) {
+    tags.push([
+      "place-location",
+      formatPlaceLocationValue(input.placeLocation.lat, input.placeLocation.lng),
+    ]);
   }
   for (const image of input.images) {
     const imeta = ["imeta", `url ${image.url}`];
