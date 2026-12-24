@@ -103,6 +103,15 @@ body::before {
   color: var(--sub);
   text-decoration: none;
 }
+/* 戻るリンクの矢印（スライス43）: テキスト文字「←」ではなく描き起こした SVG。
+   色は .back の color（--sub）を currentColor で継ぎ、大きさも文字サイズに合わせる。
+   線はグリフの細さにならないよう太めに描き（viewBox 24 に対して 3）、角は丸める。 */
+.back-arrow {
+  width: 1.05em;
+  height: 1.05em;
+  vertical-align: -0.16em;
+  margin-right: 0.3em;
+}
 .place-head h1,
 .map-head h1 {
   font-weight: 700;

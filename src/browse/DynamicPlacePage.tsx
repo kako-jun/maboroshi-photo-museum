@@ -71,7 +71,12 @@ export default function DynamicPlacePage() {
     return (
       <div className="place-page-reserve" aria-hidden="true">
         <header className="place-head">
-          <span className="back">← 場所の一覧へ</span>
+          <span className="back">
+            <svg className="back-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M20.5 12H4.5M10.5 5.5L4 12l6.5 6.5" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            場所の一覧へ
+          </span>
           <h1>
             <span className="skel skel-title" />
           </h1>
@@ -123,7 +128,10 @@ export default function DynamicPlacePage() {
     <>
       <header className="place-head">
         <a className="back" href="/">
-          ← 場所の一覧へ
+          <svg className="back-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M20.5 12H4.5M10.5 5.5L4 12l6.5 6.5" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          場所の一覧へ
         </a>
         <h1>{place.name}</h1>
         {place.eraNote !== "" && <p className="era">{place.eraNote}</p>}
