@@ -49,6 +49,8 @@ describe("PlaceCards", () => {
     // 差し替えても全体の高さが変わらない
     expect(container.querySelectorAll(".card .coop .skel")).toHaveLength(PLACES.length * 2);
     expect(container.querySelector(".add-place-entry .skel-button")).not.toBeNull();
+    // 導線の骨組みはカード状に囲まない（実データ表示の導線と同じ形。スライス40）
+    expect(container.querySelector(".add-place-entry")?.classList.contains("win")).toBe(false);
   });
 
   it("投稿がまだ無い場所は 写真0枚・写真を募集中 と正直に出す", async () => {
@@ -105,11 +107,15 @@ describe("PlaceCards", () => {
 
   it("一覧の末尾に「場所を追加する」があり、開くと鍵の用意から始まる", async () => {
     loadSharedMock.mockResolvedValue({ places: PLACES, byPlace: new Map() });
-    render(<PlaceCards places={PLACES} />);
+    const { container } = render(<PlaceCards places={PLACES} />);
     const button = await screen.findByRole("button", { name: "場所を追加する" });
+    // 導線（案内文＋ボタン）はカード状に囲まない（スライス40）
+    expect(container.querySelector(".win.add-place-entry")).toBeNull();
     fireEvent.click(button);
     // 鍵が無い状態では、追加フォームの前に鍵の用意（KeySetup）が出る
     expect(await screen.findByRole("button", { name: "新しい鍵を作る" })).toBeInTheDocument();
+    // 開いた追加フォームは入力フォームの体裁として窓枠で囲む（スライス40）
+    expect(container.querySelector(".win.add-place-entry")).not.toBeNull();
   });
 
   it("取得失敗時は骨組みを出さず失敗表示に切り替え、再読み込みで復帰できる", async () => {
