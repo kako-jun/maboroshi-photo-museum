@@ -17,6 +17,12 @@ import MyPage from "../me/MyPage.tsx";
       content="まぼろし写真館の「わたし」ページです。投稿用の鍵の状態と、自分の投稿を確認できます。"
     />
     <link rel="icon" type="image/webp" href="/assets/top-shashinkan.webp" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700;900&display=swap"
+      rel="stylesheet"
+    />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://maboroshi-photo-museum.llll-ll.com/me/" />
     <meta property="og:title" content="わたし | まぼろし写真館" />
@@ -63,65 +69,4 @@ import MyPage from "../me/MyPage.tsx";
   </body>
 </html>
 
-<style>
-  /* 見出しと下部タブは場所ページ・投稿ページと同一の意匠 */
-  .place-head {
-    margin: 20px 16px 14px;
-  }
-  .back {
-    font-family: var(--serif);
-    font-size: 13.5px;
-    color: var(--ink-soft);
-    text-decoration: none;
-  }
-  .place-head h1 {
-    font-family: var(--serif);
-    font-weight: 700;
-    font-size: 26px;
-    color: #4a3624;
-    margin: 10px 0 4px;
-  }
-  .era {
-    font-size: 14px;
-    color: var(--ink-soft);
-    margin: 0;
-  }
-  nav {
-    position: fixed;
-    left: 50%;
-    transform: translateX(-50%);
-    bottom: 0;
-    width: 100%;
-    max-width: 560px;
-    height: 64px;
-    background: var(--card);
-    border-top: 1.5px solid var(--line);
-    display: flex;
-  }
-  nav a {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    font-family: var(--serif);
-    font-size: 12.5px;
-    color: #8c806c;
-    text-decoration: none;
-  }
-  nav a.active {
-    color: #4a3624;
-    font-weight: 700;
-  }
-  nav .icon {
-    width: 24px;
-    height: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  nav svg {
-    display: block;
-  }
-</style>
+{/* 見出し（.place-head）と下部タブは global.css の共用スタイルを使う */}

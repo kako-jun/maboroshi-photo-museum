@@ -82,3 +82,23 @@ export async function loadAllPlacePosts(limit = 200): Promise<ReadonlyMap<string
   }
   return result;
 }
+
+let sharedAllPlacePosts: Promise<ReadonlyMap<string, PlacePosts>> | null = null;
+
+/**
+ * loadAllPlacePosts の共有版。トップページの複数の島（場所カード・協力
+ * ストリップ・活動ログ）が同じ取得を二重に走らせないよう、最初の呼び出しの
+ * Promise をモジュール内で共有する。失敗した場合は共有を破棄し、
+ * 次の呼び出し（再読み込み）で取得し直せるようにする。
+ */
+export function loadAllPlacePostsShared(
+  limit = 200,
+): Promise<ReadonlyMap<string, PlacePosts>> {
+  if (sharedAllPlacePosts === null) {
+    sharedAllPlacePosts = loadAllPlacePosts(limit).catch((error: unknown) => {
+      sharedAllPlacePosts = null;
+      throw error;
+    });
+  }
+  return sharedAllPlacePosts;
+}

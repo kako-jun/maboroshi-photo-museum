@@ -19,6 +19,12 @@ import { PLACES } from "../data/places.ts";
       content="もう行けない場所を地図から探す。座標が確認できた場所にはピンが立ちます。"
     />
     <link rel="icon" type="image/webp" href="/assets/top-shashinkan.webp" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700;900&display=swap"
+      rel="stylesheet"
+    />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://maboroshi-photo-museum.llll-ll.com/map/" />
     <meta property="og:title" content="地図から探す — まぼろし写真館" />
@@ -45,7 +51,7 @@ import { PLACES } from "../data/places.ts";
       ピンは、場所の座標が確認できたところだけに立ちます。座標のない場所は、下の一覧から入れます。
     </p>
 
-    <h2>場所の一覧</h2>
+    <h2 class="section-title">場所の一覧</h2>
 
     {
       PLACES.map((place) => (
@@ -82,95 +88,38 @@ import { PLACES } from "../data/places.ts";
 </html>
 
 <style>
-  /* 地図画面の見出し（場所ページの見出しと同じ型） */
-  .map-head {
-    margin: 20px 16px 14px;
-  }
-  .back {
-    font-family: var(--serif);
-    font-size: 13.5px;
-    color: var(--ink-soft);
-    text-decoration: none;
-  }
-  .map-head h1 {
-    font-family: var(--serif);
-    font-size: 24px;
-    color: #4a3624;
-    margin-top: 8px;
-  }
+  /* 見出し（.map-head）・セクション見出し（.section-title）・下部タブは
+     global.css の共用スタイルを使う。ここには注記と場所の一覧だけを置く。 */
   .note {
     margin: 14px 16px 0;
     font-size: 12.5px;
-    color: var(--ink-soft);
+    color: var(--sub);
     line-height: 1.7;
   }
-  /* 場所の一覧（全件。座標の有無によらず場所ページへ入れる） */
-  h2 {
-    font-family: var(--serif);
-    font-size: 19px;
-    color: #4a3624;
-    margin: 22px 16px 10px;
-  }
+  /* 場所の一覧（全件。座標の有無によらず場所ページへ入れる）。ウィンドウ型。 */
   .row {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     gap: 12px;
-    background: var(--card);
-    border: 1.5px solid var(--line);
+    background: linear-gradient(180deg, var(--win2), var(--win));
+    border: 3px solid #fff;
     border-radius: 12px;
+    box-shadow:
+      0 0 0 3px #05081c,
+      0 10px 24px rgba(0, 0, 0, 0.6);
     margin: 0 16px 10px;
     padding: 13px 14px;
     color: inherit;
     text-decoration: none;
   }
   .row-name {
-    font-family: var(--serif);
-    font-weight: 700;
+    font-weight: 900;
     font-size: 16.5px;
   }
   .row-era {
     flex: none;
     font-size: 13px;
-    color: var(--ink-soft);
-  }
-  /* 下部タブ（トップと同一の意匠） */
-  nav {
-    position: fixed;
-    left: 50%;
-    transform: translateX(-50%);
-    bottom: 0;
-    width: 100%;
-    max-width: 560px;
-    height: 64px;
-    background: var(--card);
-    border-top: 1.5px solid var(--line);
-    display: flex;
-  }
-  nav a {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    font-family: var(--serif);
-    font-size: 12.5px;
-    color: #8c806c;
-    text-decoration: none;
-  }
-  nav a.active {
-    color: #4a3624;
-    font-weight: 700;
-  }
-  nav .icon {
-    width: 24px;
-    height: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  nav svg {
-    display: block;
+    color: var(--sub);
   }
 </style>

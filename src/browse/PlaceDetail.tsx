@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import type { Place } from "../data/places.ts";
 import { computeGauge } from "../state/gauge.ts";
+import { summarizePlaceGathering } from "./gathering.ts";
 import { loadPlacePosts, type PlacePosts } from "./place-feed.ts";
 import PlaceMiniMap from "./PlaceMiniMap.tsx";
 
@@ -50,6 +51,7 @@ export default function PlaceDetail({ place }: { place: Place }) {
 
   const { posts, metas, location } = state.data;
   const gauge = computeGauge(place, metas);
+  const gathering = summarizePlaceGathering(posts);
   const filled = new Set(gauge.filledFacetIds);
 
   return (
@@ -71,6 +73,18 @@ export default function PlaceDetail({ place }: { place: Place }) {
         </div>
         <div className="place-bar">
           <i style={{ width: `${gauge.percent}%` }} />
+        </div>
+        <div className="coop place-coop">
+          {gathering.contributorCount > 0 ? (
+            <span>
+              <b>{gathering.contributorCount}人</b>が協力中
+            </span>
+          ) : (
+            <span>写真を募集中</span>
+          )}
+          {gathering.latestPost !== null && (
+            <span>{gathering.latestPost.authorLabel}さんが写真を寄せました</span>
+          )}
         </div>
         <ul className="place-facets">
           {place.facets.map((facet) => {
