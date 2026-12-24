@@ -884,6 +884,57 @@ a.card {
   font-family: var(--font);
 }
 
+/* 地図を包むホルダーと、協調ジェスチャのヒント（スライス32、Issue #80）。
+   1本指で地図を動かそうとしたときだけ、地図の下部中央に一時的に出す。
+   操作の邪魔にならないよう、タッチは透過させる。地はウィンドウの濃紺、
+   枠は白＋暗い輪郭で他のウィンドウの作法に合わせる。 */
+.map-holder,
+.place-pin-holder {
+  position: relative;
+}
+.map-gesture-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  padding: 8px 14px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px #05081c;
+  background: rgba(13, 20, 64, 0.88);
+  color: var(--paper);
+  font-family: var(--font);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.25s ease,
+    visibility 0.25s ease;
+}
+.map-gesture-hint.is-visible {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* 協調ジェスチャのための touch-action（スライス32）。
+   Leaflet はドラッグ有効時にコンテナへ touch-action: none を付けるが、
+   そのままだとブラウザはジェスチャ開始時点で「ページはスクロールしない」
+   と確定させてしまう（開始後にクラスを外しても、その指のジェスチャには
+   効かない）。そこで当館の地図では、ドラッグ中も含めて常に
+   pan-x pan-y（Leaflet がタッチズームだけのときに付ける値）に固定し、
+   1本指は最初からブラウザのスクロールに渡す。ピンチズームはこの値に
+   含まれないため、2本指の操作は従来どおり Leaflet に届く。
+   1本指で地図自体が動かないのは、cooperative-gestures.ts がタッチ開始で
+   Leaflet のドラッグを無効化する側の仕事。 */
+.map-holder .map-canvas.leaflet-container.leaflet-touch-drag,
+.place-pin-holder .place-pin-map.leaflet-container.leaflet-touch-drag {
+  touch-action: pan-x pan-y;
+}
+
 /* 投稿画面の場所ピンピッカー（PlacePinPicker 島。タップで置く・ドラッグで動かす）。 */
 .post-pin-map {
   height: 260px;
