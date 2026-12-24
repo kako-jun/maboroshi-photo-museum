@@ -47,9 +47,13 @@ describe("MapPlaceList", () => {
 
   it("一覧の末尾に「場所を追加する」があり、開くと鍵の用意から始まる", async () => {
     loadMergedPlacesMock.mockResolvedValue(PLACES);
-    render(<MapPlaceList />);
+    const { container } = render(<MapPlaceList />);
     const button = await screen.findByRole("button", { name: "場所を追加する" });
+    // 導線（案内文＋ボタン）はカード状に囲まない（スライス40）
+    expect(container.querySelector(".win.add-place-entry")).toBeNull();
     fireEvent.click(button);
     expect(await screen.findByRole("button", { name: "新しい鍵を作る" })).toBeInTheDocument();
+    // 開いた追加フォームは入力フォームの体裁として窓枠で囲む（スライス40）
+    expect(container.querySelector(".win.add-place-entry")).not.toBeNull();
   });
 });

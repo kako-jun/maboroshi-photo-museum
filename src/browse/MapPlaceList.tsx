@@ -5,6 +5,8 @@
 // 組み込み定義のまま）。地図本体（PlaceMap）とは loadMergedPlacesShared
 // で取得を共有する。一覧の末尾には場所の追加導線（AddPlaceForm）を置く
 // （場所の登録は写真と独立に完結する。トップの場所一覧と同じ導線）。
+// 導線（案内文＋ボタン）はカード状に囲まず素の並びにし、開いた追加
+// フォームだけ窓枠（.win）で囲む（スライス40）。
 // 意匠は global.css の .map-row 系を使う。
 
 import { useEffect, useState } from "react";
@@ -38,7 +40,7 @@ export default function MapPlaceList() {
           <span className="map-row-era">{place.eraNote}</span>
         </a>
       ))}
-      <div className="win add-place-entry">
+      <div className={showAddForm ? "win add-place-entry" : "add-place-entry"}>
         {showAddForm ? (
           <AddPlaceForm onCancel={() => setShowAddForm(false)} />
         ) : (

@@ -11,6 +11,8 @@
 // 場所の一覧は「組み込み定義＋定義イベント」の統合（place-feed の
 // loadAllPlaceDataShared が同じ取得から返す）で、利用者が追加した場所も
 // カードに出る。一覧の末尾には場所の追加導線（AddPlaceForm）を置く。
+// 導線（案内文＋ボタン）はカード状に囲まず素の並びにし、開いた追加
+// フォームだけ窓枠（.win）で囲む（スライス40）。
 // 取得はトップの他の島（活動ログ）と共有し、集計は
 // browse/gathering.ts の純粋関数に寄せる。
 // 意匠は global.css の .card 系（ドラクエ風テーマのウィンドウ）を使う。
@@ -61,7 +63,7 @@ export default function PlaceCards({ places }: { places: readonly Place[] }) {
         {places.map((place) => (
           <SkeletonPlaceCard key={place.id} place={place} />
         ))}
-        <div className="win add-place-entry" aria-hidden="true">
+        <div className="add-place-entry" aria-hidden="true">
           <p className="add-place-lead">
             <span className="skel" style={{ width: "68%", height: 13 }} />
           </p>
@@ -101,7 +103,7 @@ export default function PlaceCards({ places }: { places: readonly Place[] }) {
       {cards.map((card) => (
         <PlaceCard key={card.place.id} card={card} />
       ))}
-      <div className="win add-place-entry">
+      <div className={showAddForm ? "win add-place-entry" : "add-place-entry"}>
         {showAddForm ? (
           <AddPlaceForm onCancel={() => setShowAddForm(false)} />
         ) : (
