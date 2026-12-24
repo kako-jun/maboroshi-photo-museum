@@ -21,7 +21,7 @@
 
 - ベースは hanoba を継承（Nostr 基盤・静的＋island 系の Web クライアント・CF Pages デプロイ）。**フレームワーク・リレー構成は確定済み（2026-12-23、本実装スライス1）**: Astro 5 + React 19 + Tailwind 4 + nostr-tools。リレーは hanoba と同じく 検索 = `wss://search.nos.today`（NIP-50）、一般 = `wss://relay.damus.io` / `wss://nos.lol`、画像アップロードは nostr.build（NIP-98）。定数は `src/nostr/constants.ts` に集約する。PWA はまだ入れない（後続スライスで導入を判断する）。
 - **デプロイ**: 先行デプロイ（2026-12-22）ではトップページだけを静的プレースホルダとして `site/` に置いて公開したが、本実装スライス1で `site/` は廃止し、通常の Astro ビルドに切り替えた。Pages プロジェクト設定: production branch = `main`、build command = `npm run build`、output directory = `dist`、カスタムドメイン = `maboroshi-photo-museum.llll-ll.com`。プロジェクト自体は 2026-12-23 に API で作成済み（トークンへ Pages: Edit を追加したうえで、GitHub 連携・カスタムドメイン付与まで完了）。
-- **地図は実在の地図サービス（タイル配信）に相乗りする**。自前で地図データやタイルは持たず、ピンの描画と場所の選択だけをクライアント側（`browse/`）で行う。**選定は確定済み（2026-12-24、地図スライス）**: OpenStreetMap タイル＋Leaflet（追加の API キー不要、帰属表示を明記）。地図ページは `/map/`、実装は `src/pages/map.astro`＋`src/browse/PlaceMap.tsx`（React 島、初期化はクライアント側のみ）。ピンは場所定義（`src/data/places.ts`）の `location` を持つ場所だけに立て、座標は確認できた場所にだけ入れる（推測で埋めない）。なお地図の初期中心（金沢周辺、`PlaceMap.tsx` の `INITIAL_CENTER`）は座標持ちの場所がまだ無い間の仮置きであり、最初の場所の座標が確認できたら中心をその場所へ寄せること。
+- **地図は実在の地図サービス（タイル配信）に相乗りする**。自前で地図データやタイルは持たず、ピンの描画と場所の選択だけをクライアント側（`browse/`）で行う。**選定は確定済み（2026-12-24、地図スライス）**: OpenStreetMap タイル＋Leaflet（追加の API キー不要、帰属表示を明記）。地図ページは `/map/`、実装は `src/pages/map.astro`＋`src/browse/PlaceMap.tsx`（React 島、初期化はクライアント側のみ）。ピンは場所定義（`src/data/places.ts`）の `location` を持つ場所だけに立て、座標は確認できた場所にだけ入れる（推測で埋めない）。地図の初期中心（`PlaceMap.tsx` の `INITIAL_CENTER`）は、最初の実座標として確認できた金沢・ダイエー跡（`places.ts` の `daiei-kanazawa` の `location`、武蔵ヶ辻の街区レベル）に寄せてある（2026-12-24、Issue #48。座標の正本は `places.ts` で、`INITIAL_CENTER` はその値を引いて決まる）。
 - 本文・投稿は Nostr のイベントとして扱い、独自の本文ストレージ・鍵管理を抱え込まない方針（hanoba の姿勢を継承）。
 
 ## レイヤ分離

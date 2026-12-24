@@ -4,17 +4,24 @@
 // 帰属表示（© OpenStreetMap contributors）は Leaflet の attribution control で出す。
 //
 // ピンは座標（location）を持つ場所だけ（browse/pinnable.ts）。座標は確認できた
-// 場所だけが持つので、現状はピン0件でも地図が成立する形にしてある。
+// 場所だけが持つ（現状は金沢・ダイエー跡のみ）。座標のない場所は、地図下の
+// 一覧からのみ入れる。
 // 意匠は global.css の .map-* を使う。タイル自体は標準のまま、枠とピンで寄せる。
 
 import { useEffect, useRef } from "react";
 import "leaflet/dist/leaflet.css";
+import { findPlace } from "../data/places.ts";
 import type { Place } from "../data/places.ts";
 import { pinnablePlaces } from "./pinnable.ts";
 
-// 初期表示の中心と縮尺（金沢周辺）。座標を持つ場所がまだ無いための仮置きで、
-// 最初の場所の座標が確認できたら、その場所を中心に寄せる。
-const INITIAL_CENTER: [number, number] = [36.5613, 136.6562];
+// 初期表示の中心と縮尺。最初の実座標として確認できた金沢・ダイエー跡
+// （data/places.ts の daiei-kanazawa の location）に寄せる。座標の正本は
+// places.ts なので、ここではその値を引いて使う（二重に持たない）。
+// ダイエー跡の座標が無い場合だけ、金沢市街の汎用の中心に倒す。
+const DAIEI_LOCATION = findPlace("daiei-kanazawa")?.location;
+export const INITIAL_CENTER: [number, number] = DAIEI_LOCATION
+  ? [DAIEI_LOCATION.lat, DAIEI_LOCATION.lng]
+  : [36.5613, 136.6562];
 const INITIAL_ZOOM = 13;
 
 // ピンの意匠: 館の朱色のピン（トップのボタンと同じピン形）。
