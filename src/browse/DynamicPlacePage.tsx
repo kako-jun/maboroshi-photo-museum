@@ -9,10 +9,15 @@
 // 予約箱（.place-page-reserve）に置く（スライス21）。予約は読み込み中
 // だけのもので、取得失敗時は付けず、失敗表示は中身なりの高さにする
 // （スライス28）。
+// 利用者が追加した場所（定義イベントの場所）には「場所を編集する」の
+// 入口を置く（スライス35）。編集は誰でもでき、成功したら見出しと
+// 実データ欄をその場で差し替える。組み込みの場所はアプリ内編集の
+// 対象外（コードが正）で、入口は出さない。
 // 意匠は global.css の .place-head / .post-cta / .feed-* を使う。
 
 import { useEffect, useState } from "react";
 import { findPlace, type Place } from "../data/places.ts";
+import EditPlaceForm from "../post/EditPlaceForm.tsx";
 import { loadMergedPlaces } from "./place-definitions.ts";
 import PlaceDetail, { GatheringSkeleton } from "./PlaceDetail.tsx";
 
@@ -25,6 +30,9 @@ type PageState =
 export default function DynamicPlacePage() {
   const [state, setState] = useState<PageState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [editing, setEditing] = useState(false);
+  // 編集成功時に実データ欄（ピン・集まり具合）を取り直すための世代。
+  const [detailKey, setDetailKey] = useState(0);
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("id") ?? "";
@@ -110,6 +118,7 @@ export default function DynamicPlacePage() {
   }
 
   const { place } = state;
+  const editable = findPlace(place.id) === undefined;
   return (
     <>
       <header className="place-head">
@@ -125,7 +134,29 @@ export default function DynamicPlacePage() {
         この場所に写真を投稿する
       </a>
 
-      <PlaceDetail place={place} />
+      {editable &&
+        (editing ? (
+          <section className="place-edit" aria-label="場所の編集">
+            <h2 className="place-section-title">場所を編集する</h2>
+            <EditPlaceForm
+              place={place}
+              onEdited={(updated) => {
+                setState({ status: "ready", place: updated });
+                document.title = `${updated.name} | まぼろし写真館`;
+                setDetailKey((n) => n + 1);
+              }}
+              onCancel={() => setEditing(false)}
+            />
+          </section>
+        ) : (
+          <div className="place-edit">
+            <button type="button" className="post-secondary" onClick={() => setEditing(true)}>
+              場所を編集する
+            </button>
+          </div>
+        ))}
+
+      <PlaceDetail key={detailKey} place={place} />
     </>
   );
 }

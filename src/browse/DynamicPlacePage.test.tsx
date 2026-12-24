@@ -14,7 +14,12 @@ vi.mock("./place-feed.ts", () => ({
   loadPlacePosts: loadPlacePostsMock,
 }));
 
-import { render, screen } from "@testing-library/react";
+// 編集フォーム（鍵・公開・ピッカーを含む）は替え玉にし、入口の出し分けだけを見る。
+vi.mock("../post/EditPlaceForm.tsx", () => ({
+  default: ({ place }: { place: Place }) => <div>編集フォーム: {place.name}</div>,
+}));
+
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PLACES, type Place } from "../data/places.ts";
 import DynamicPlacePage from "./DynamicPlacePage.tsx";
@@ -57,6 +62,24 @@ describe("DynamicPlacePage", () => {
     render(<DynamicPlacePage />);
     expect(await screen.findByRole("heading", { name: "金沢・ダイエー跡" })).toBeInTheDocument();
     expect(loadMergedPlacesMock).not.toHaveBeenCalled();
+  });
+
+  it("定義イベントの場所には「場所を編集する」の入口が出て、押すと編集フォームが開く（スライス35）", async () => {
+    loadMergedPlacesMock.mockResolvedValue([...PLACES, ADDED_PLACE]);
+    window.history.replaceState(null, "", `/place/?id=${ADDED_PLACE.id}`);
+    render(<DynamicPlacePage />);
+    const button = await screen.findByRole("button", { name: "場所を編集する" });
+    fireEvent.click(button);
+    expect(await screen.findByText("編集フォーム: 旧・山田商店")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "場所を編集する" })).not.toBeInTheDocument();
+  });
+
+  it("組み込みの場所には編集の入口を出さない（スライス35）", async () => {
+    loadMergedPlacesMock.mockReturnValue(new Promise(() => {}));
+    window.history.replaceState(null, "", "/place/?id=daiei-kanazawa");
+    render(<DynamicPlacePage />);
+    expect(await screen.findByRole("heading", { name: "金沢・ダイエー跡" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "場所を編集する" })).not.toBeInTheDocument();
   });
 
   it("定義が引けない ID は「見つかりませんでした」を出す", async () => {

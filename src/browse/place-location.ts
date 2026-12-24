@@ -11,12 +11,21 @@
 // 導出はクライアント側で投稿イベントから都度行う（定義と実行時状態の分離）。
 // このモジュールの導出が扱うのは 3 だけで、1 と 2 は Place.location として
 // 定義側に載るため、resolvePlaceLocation は「定義の座標 ?? 導出」で足りる。
+//
+// 編集イベント（スライス35）がある場所では、ピンは編集が最優先になる
+// （組み込みの場所は編集の対象外なので、この扱いは定義イベントの場所だけ）:
+// - 最新の編集にピンがあれば、そのピンが Place.location に載る（2 の
+//   上書き）ため、導出はその場所について行わない。
+// - 最新の編集にピンが無ければ（ピンを外す編集）、その編集より前に
+//   採用された座標は無効になり、導出の候補は編集より後の採用だけになる
+//   （編集後に誰かが写真でピンを採用すれば、それが新しいピンになる）。
 
-import type { Place, PlaceLocation } from "../data/places.ts";
+import { findPlace, type Place, type PlaceLocation } from "../data/places.ts";
 import { fetchTaggedEvents } from "../nostr/client.ts";
 import { parsePlaceLocationValue } from "../nostr/place-location.ts";
 import type { NostrEvent } from "../nostr/types.ts";
 import { firstTagValue, parsePhotoPost } from "./parse.ts";
+import { latestPlaceEdits } from "./place-edits.ts";
 
 /**
  * イベントから「場所のピン候補」を取り出す。
@@ -45,15 +54,32 @@ export function eventPlaceLocation(
  * 場所ごとに「最も古くに採用された座標」を採る: created_at が最小の
  * 候補を優先し、同点の場合はイベント id の辞書順で小さい方を採る
  * （決定的タイブレーク。入力順に左右されない）。後から別の座標が
- * 投稿されてもピンは動かない（ピンの変更は範囲外。Issue #51）。
+ * 投稿されてもピンは動かない（ピンの変更は場所の編集＝スライス35で
+ * 行う。編集イベントがある場所の候補の絞りは冒頭のコメントのとおり:
+ * 編集にピンがあれば導出せず、ピン無しの編集より前の採用は無効）。
  */
 export function derivePlaceLocations(
   events: readonly NostrEvent[],
 ): Map<string, PlaceLocation> {
+  const edits = latestPlaceEdits(events);
   const best = new Map<string, { location: PlaceLocation; createdAt: number; id: string }>();
   for (const event of events) {
     const candidate = eventPlaceLocation(event);
     if (candidate === null) continue;
+    // 組み込みの場所は編集の対象外（コードが正）なので、編集イベントが
+    // あっても導出には効かせない。
+    const edit =
+      findPlace(candidate.placeId) === undefined ? edits.get(candidate.placeId) : undefined;
+    if (edit !== undefined) {
+      // 編集にピンがあれば、ピンは編集が決める（導出はしない）。
+      if (edit.location !== undefined) continue;
+      // ピン無しの編集より前の採用は、編集のスナップショットで無効。
+      // 編集より後の採用（(created_at, id) の順で後）だけが候補になる。
+      const afterEdit =
+        event.created_at > edit.createdAt ||
+        (event.created_at === edit.createdAt && event.id > edit.eventId);
+      if (!afterEdit) continue;
+    }
     const current = best.get(candidate.placeId);
     if (
       current === undefined ||

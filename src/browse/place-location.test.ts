@@ -136,6 +136,73 @@ describe("derivePlaceLocations", () => {
   });
 });
 
+describe("derivePlaceLocations（編集イベントとの関係、スライス35）", () => {
+  const ADDED_ID = "d".repeat(64);
+
+  function editEvent(
+    id: string,
+    createdAt: number,
+    tags: string[][],
+    placeId = ADDED_ID,
+  ): NostrEvent {
+    return photoEvent({
+      id,
+      created_at: createdAt,
+      content: "",
+      tags: [
+        ["t", "maboroshi-photo-museum"],
+        ["place-edit", placeId],
+        ["place-name", "編集後の名前"],
+        ...tags,
+      ],
+    });
+  }
+
+  it("ピンの無い編集より前の採用は無効になり、ピンが導出されない", () => {
+    const events = [
+      pinEvent("a".repeat(64), 1000, "36.55,136.65", ADDED_ID),
+      editEvent("e".repeat(64), 2000, []),
+    ];
+    expect(derivePlaceLocations(events).get(ADDED_ID)).toBeUndefined();
+  });
+
+  it("ピンの無い編集より後の採用は、新しいピンとして導出される", () => {
+    const events = [
+      pinEvent("a".repeat(64), 1000, "36.55,136.65", ADDED_ID),
+      editEvent("e".repeat(64), 2000, []),
+      pinEvent("b".repeat(64), 3000, "35.0,135.0", ADDED_ID),
+      pinEvent("c".repeat(64), 4000, "37.0,137.0", ADDED_ID),
+    ];
+    // 編集後の採用の中で最も古いものが勝つ
+    expect(derivePlaceLocations(events).get(ADDED_ID)).toEqual({ lat: 35.0, lng: 135.0 });
+  });
+
+  it("ピンを持つ編集がある場所は導出しない（ピンは編集が決める）", () => {
+    const events = [
+      pinEvent("a".repeat(64), 1000, "36.55,136.65", ADDED_ID),
+      editEvent("e".repeat(64), 2000, [["place-location", "35.5,136.5"]]),
+      pinEvent("b".repeat(64), 3000, "35.0,135.0", ADDED_ID),
+    ];
+    expect(derivePlaceLocations(events).has(ADDED_ID)).toBe(false);
+  });
+
+  it("組み込みの場所への編集イベントは導出に効かない", () => {
+    const events = [
+      pinEvent("a".repeat(64), 1000, "36.55,136.65", "saigawa-pool"),
+      editEvent("e".repeat(64), 2000, [], "saigawa-pool"),
+    ];
+    expect(derivePlaceLocations(events).get("saigawa-pool")).toEqual({
+      lat: 36.55,
+      lng: 136.65,
+    });
+  });
+
+  it("編集イベント自体は採用の候補にならない", () => {
+    const events = [editEvent("e".repeat(64), 2000, [["place-location", "35.5,136.5"]])];
+    expect(derivePlaceLocations(events)).toEqual(new Map());
+  });
+});
+
 describe("resolvePlaceLocation", () => {
   function place(partial: Partial<Place> & { id: string }): Place {
     return { name: partial.id, eraNote: "", ...partial };

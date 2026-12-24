@@ -178,6 +178,108 @@ describe("loadPlacePosts", () => {
     expect(location).toEqual({ lat: 36.55, lng: 136.65 });
   });
 
+  it("編集イベントのピンが、定義イベントのピンより優先される（スライス35）", async () => {
+    const defId = "d".repeat(64);
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: defId,
+        created_at: 1766624000,
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place-name", "旧・山田商店"],
+          ["place-location", "35.1,135.1"],
+        ],
+        content: "",
+      }),
+      event({
+        id: "e".repeat(64),
+        created_at: 1766626000,
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place-edit", defId],
+          ["place-name", "旧・山田商店"],
+          ["place-location", "35.5,136.5"],
+        ],
+        content: "",
+      }),
+    ]);
+    const { location } = await loadPlacePosts(defId);
+    expect(location).toEqual({ lat: 35.5, lng: 136.5 });
+  });
+
+  it("ピンを外す編集があれば、定義のピンは復活せず、編集前の採用も導出されない（スライス35）", async () => {
+    const defId = "d".repeat(64);
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: defId,
+        created_at: 1766624000,
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place-name", "旧・山田商店"],
+          ["place-location", "35.1,135.1"],
+        ],
+        content: "",
+      }),
+      event({
+        id: "post-with-pin",
+        created_at: 1766624500,
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", defId],
+          ["place-location", "36.55,136.65"],
+        ],
+      }),
+      event({
+        id: "e".repeat(64),
+        created_at: 1766626000,
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place-edit", defId],
+          ["place-name", "旧・山田商店"],
+        ],
+        content: "",
+      }),
+    ]);
+    const { location } = await loadPlacePosts(defId);
+    expect(location).toBeUndefined();
+  });
+
+  it("ピンを外す編集より後に採用されたピンは導出される（スライス35）", async () => {
+    const defId = "d".repeat(64);
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: defId,
+        created_at: 1766624000,
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place-name", "旧・山田商店"],
+        ],
+        content: "",
+      }),
+      event({
+        id: "e".repeat(64),
+        created_at: 1766626000,
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place-edit", defId],
+          ["place-name", "旧・山田商店"],
+        ],
+        content: "",
+      }),
+      event({
+        id: "post-with-pin",
+        created_at: 1766627000,
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", defId],
+          ["place-location", "36.55,136.65"],
+        ],
+      }),
+    ]);
+    const { location } = await loadPlacePosts(defId);
+    expect(location).toEqual({ lat: 36.55, lng: 136.65 });
+  });
+
   it("定義にも投稿にも座標が無ければピンは undefined", async () => {
     fetchTaggedEventsMock.mockResolvedValue([
       event({

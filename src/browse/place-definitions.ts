@@ -6,14 +6,19 @@
 // 定義イベント」を統合した場所一覧を作り、写真投稿・検索・地図・
 // 場所ページ・投稿画面はその一覧に対して従来どおり動く。
 // 場所 ID は定義イベントの id そのもの（安定・一意）。
+// 名前・時代メモ・ピンの直しは編集イベントとして残り、統合の最後に
+// 最新の編集を上書き適用する（スライス35。解釈と適用は
+// browse/place-edits.ts、規約の正本は docs/architecture.md の
+// 「場所の編集イベント」）。
 
 import { PLACES, findPlace, type Place } from "../data/places.ts";
 import { fetchTaggedEvents } from "../nostr/client.ts";
 import { TAG_MABOROSHI } from "../nostr/constants.ts";
-import { PLACE_ERA_TAG, PLACE_NAME_TAG } from "../nostr/place-definition.ts";
+import { PLACE_EDIT_TAG, PLACE_ERA_TAG, PLACE_NAME_TAG } from "../nostr/place-definition.ts";
 import { parsePlaceLocationValue } from "../nostr/place-location.ts";
 import type { NostrEvent } from "../nostr/types.ts";
 import { firstTagValue } from "./parse.ts";
+import { applyLatestPlaceEdits } from "./place-edits.ts";
 
 /**
  * 場所の定義イベントを Place に解釈する。定義イベントでなければ null。
@@ -21,6 +26,8 @@ import { firstTagValue } from "./parse.ts";
  * 定義イベントの条件:
  * - kind 1 で、アプリタグ（t = maboroshi-photo-museum）を持つ。
  * - ["place-name", "<場所名>"] がある（定義イベントの目印。写真投稿には付かない）。
+ * - ["place-edit", "<場所ID>"] が無い（編集イベントは place-name も持つため、
+ *   これで区別する。編集イベントは定義として解釈しない。スライス35）。
  * 時代メモ（place-era）が無ければ空文字、ピン（place-location）が
  * 検証を通れば location に載せる（導出の優先順位は docs/architecture.md）。
  * 定義が持つのは名前・時代メモ・ピンだけ（「集める面」の仕様は
@@ -32,6 +39,7 @@ export function parsePlaceDefinitionEvent(event: NostrEvent): Place | null {
     (tag) => tag[0] === "t" && tag[1] === TAG_MABOROSHI,
   );
   if (!hasAppTag) return null;
+  if (firstTagValue(event, PLACE_EDIT_TAG) !== null) return null;
   const name = firstTagValue(event, PLACE_NAME_TAG)?.trim();
   if (name === undefined || name === "") return null;
 
@@ -56,6 +64,8 @@ export function parsePlaceDefinitionEvent(event: NostrEvent): Place | null {
  *   （同点はイベント id の辞書順で小さい方）に追加していく。
  * - 同じ ID の重複は最初のものを正とする（組み込みと ID が衝突する
  *   定義イベントは、組み込みが勝つので追加しない）。
+ * - 最後に、編集イベントの最新のものを定義イベントの場所へ上書き適用する
+ *   （スライス35。組み込みには適用しない。browse/place-edits.ts）。
  */
 export function mergePlaceDefinitions(
   events: readonly NostrEvent[],
@@ -83,7 +93,7 @@ export function mergePlaceDefinitions(
     seen.add(place.id);
     result.push(place);
   }
-  return result;
+  return applyLatestPlaceEdits(result, events);
 }
 
 /**
