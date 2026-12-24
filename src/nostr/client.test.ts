@@ -13,6 +13,7 @@ vi.mock("nostr-tools/pool", () => ({
 }));
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
+import { normalizeURL } from "nostr-tools/utils";
 import {
   fetchOwnEvents,
   fetchProfileEvents,
@@ -22,6 +23,13 @@ import {
 } from "./client.ts";
 import { RELAYS, SEARCH_RELAYS, TAG_MABOROSHI } from "./constants.ts";
 import type { NostrEvent } from "./types.ts";
+
+// listConnectionStatus が実際に返す形は、キーが nostr-tools の正規化形 URL
+// （末尾スラッシュ付き、例 wss://nos.lol/）の Map。素の URL をキーにしたモックでは
+// 本物のプールの形とずれて照合バグ（スライス29）を見逃すので、モックも必ずこの形で作る。
+function statusMap(relays: readonly string[], connected: boolean): Map<string, boolean> {
+  return new Map(relays.map((r) => [normalizeURL(r), connected]));
+}
 
 function event(id: string, createdAt: number): NostrEvent {
   return {
@@ -39,7 +47,7 @@ describe("fetchTaggedEvents", () => {
   beforeEach(() => {
     querySyncMock.mockReset();
     listConnectionStatusMock.mockReset();
-    listConnectionStatusMock.mockReturnValue(new Map(RELAYS.map((r) => [r, true])));
+    listConnectionStatusMock.mockReturnValue(statusMap(RELAYS, true));
   });
 
   it("RELAYS へ kinds:[1] と #t タグで問い合わせる", async () => {
@@ -72,7 +80,25 @@ describe("fetchTaggedEvents", () => {
 
   it("どのリレーにも接続できなければ throw する", async () => {
     querySyncMock.mockResolvedValue([]);
-    listConnectionStatusMock.mockReturnValue(new Map(RELAYS.map((r) => [r, false])));
+    listConnectionStatusMock.mockReturnValue(statusMap(RELAYS, false));
+    await expect(fetchTaggedEvents()).rejects.toThrow("no relay reachable");
+  });
+
+  // スライス29の回帰: 本物のプールが返す状態マップは、キーが末尾スラッシュ付きの
+  // 正規化形。リテラルでその形を再現し、照合が素の URL で行われると落ちることを固定する。
+  it("状態マップのキーが末尾スラッシュ付きで、接続成功が1つでもあれば throw しない", async () => {
+    querySyncMock.mockResolvedValue([]);
+    const map = new Map<string, boolean>();
+    for (const [i, r] of RELAYS.entries()) map.set(`${r}/`, i === 0);
+    listConnectionStatusMock.mockReturnValue(map);
+    await expect(fetchTaggedEvents()).resolves.toEqual([]);
+  });
+
+  it("状態マップのキーが末尾スラッシュ付きで、全て未接続なら throw する", async () => {
+    querySyncMock.mockResolvedValue([]);
+    listConnectionStatusMock.mockReturnValue(
+      new Map<string, boolean>(RELAYS.map((r) => [`${r}/`, false])),
+    );
     await expect(fetchTaggedEvents()).rejects.toThrow("no relay reachable");
   });
 });
@@ -81,7 +107,7 @@ describe("fetchOwnEvents", () => {
   beforeEach(() => {
     querySyncMock.mockReset();
     listConnectionStatusMock.mockReset();
-    listConnectionStatusMock.mockReturnValue(new Map(RELAYS.map((r) => [r, true])));
+    listConnectionStatusMock.mockReturnValue(statusMap(RELAYS, true));
   });
 
   it("RELAYS へ kinds:[1] と #t タグと authors で問い合わせる", async () => {
@@ -110,7 +136,7 @@ describe("fetchOwnEvents", () => {
 
   it("どのリレーにも接続できなければ throw する", async () => {
     querySyncMock.mockResolvedValue([]);
-    listConnectionStatusMock.mockReturnValue(new Map(RELAYS.map((r) => [r, false])));
+    listConnectionStatusMock.mockReturnValue(statusMap(RELAYS, false));
     await expect(fetchOwnEvents("mypubkey")).rejects.toThrow("no relay reachable");
   });
 });
@@ -119,7 +145,7 @@ describe("searchPosts", () => {
   beforeEach(() => {
     querySyncMock.mockReset();
     listConnectionStatusMock.mockReset();
-    listConnectionStatusMock.mockReturnValue(new Map(SEARCH_RELAYS.map((r) => [r, true])));
+    listConnectionStatusMock.mockReturnValue(statusMap(SEARCH_RELAYS, true));
   });
 
   it("検索リレーへだけ、kinds:[1] と #t タグと search で問い合わせる", async () => {
@@ -153,7 +179,7 @@ describe("searchPosts", () => {
 
   it("検索リレーに接続できなければ throw する", async () => {
     querySyncMock.mockResolvedValue([]);
-    listConnectionStatusMock.mockReturnValue(new Map(SEARCH_RELAYS.map((r) => [r, false])));
+    listConnectionStatusMock.mockReturnValue(statusMap(SEARCH_RELAYS, false));
     await expect(searchPosts("食堂")).rejects.toThrow("no relay reachable");
   });
 });
@@ -162,7 +188,7 @@ describe("fetchProfileEvents", () => {
   beforeEach(() => {
     querySyncMock.mockReset();
     listConnectionStatusMock.mockReset();
-    listConnectionStatusMock.mockReturnValue(new Map(RELAYS.map((r) => [r, true])));
+    listConnectionStatusMock.mockReturnValue(statusMap(RELAYS, true));
   });
 
   it("RELAYS へ kinds:[0] と authors で問い合わせ、limit は著者数の2倍にする", async () => {
@@ -184,7 +210,7 @@ describe("fetchProfileEvents", () => {
 
   it("どのリレーにも接続できなければ throw する", async () => {
     querySyncMock.mockResolvedValue([]);
-    listConnectionStatusMock.mockReturnValue(new Map(RELAYS.map((r) => [r, false])));
+    listConnectionStatusMock.mockReturnValue(statusMap(RELAYS, false));
     await expect(fetchProfileEvents(["pk-a"])).rejects.toThrow("no relay reachable");
   });
 });
@@ -193,7 +219,7 @@ describe("fetchProfileEventsForSave", () => {
   beforeEach(() => {
     querySyncMock.mockReset();
     listConnectionStatusMock.mockReset();
-    listConnectionStatusMock.mockReturnValue(new Map(RELAYS.map((r) => [r, true])));
+    listConnectionStatusMock.mockReturnValue(statusMap(RELAYS, true));
   });
 
   it("RELAYS へ kinds:[0] と authors で問い合わせ、EOSE 待ちの上限（maxWait）を延ばして渡す", async () => {
@@ -218,7 +244,15 @@ describe("fetchProfileEventsForSave", () => {
 
   it("どのリレーにも接続できなければ throw する（保存を中止できる）", async () => {
     querySyncMock.mockResolvedValue([]);
-    listConnectionStatusMock.mockReturnValue(new Map(RELAYS.map((r) => [r, false])));
+    listConnectionStatusMock.mockReturnValue(statusMap(RELAYS, false));
     await expect(fetchProfileEventsForSave("pk-a")).rejects.toThrow("no relay reachable");
+  });
+
+  it("状態マップのキーが末尾スラッシュ付きでも、接続成功があれば throw しない", async () => {
+    querySyncMock.mockResolvedValue([]);
+    listConnectionStatusMock.mockReturnValue(
+      new Map<string, boolean>(RELAYS.map((r) => [`${r}/`, true])),
+    );
+    await expect(fetchProfileEventsForSave("pk-a")).resolves.toEqual([]);
   });
 });
