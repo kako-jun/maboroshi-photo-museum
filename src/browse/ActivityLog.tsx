@@ -14,8 +14,10 @@
 // 添える。読み込み中は文言を出さず骨組みだけを置く。取得に失敗したら
 // 骨組みはやめ、窓の中で失敗表示（文＋再試行ボタン）に切り替える
 // （骨組みのままだと「まだ読み込み中」に見えるため。スライス25）。
-// どの状態でも .log の min-height で最大表示と同じ高さを確保し、状態が
-// 切り替わっても下の要素が動かないようにする（スライス21）。
+// 高さの予約（.log-reserve の min-height）は読み込み中だけのもので、
+// 読み込み中と活動の行がある実表示では最大表示と同じ高さを確保するが、
+// 状態が確定した取得失敗と活動0件では付けず、窓は中身なりの高さに
+// 縮む（スライス21・28）。
 
 import { useEffect, useState } from "react";
 import {
@@ -67,7 +69,8 @@ export default function ActivityLog() {
 
   if (state.status === "error") {
     // 取得に失敗したら骨組みはやめ、窓の中で失敗を伝える（スライス25）。
-    // 高さは .log の min-height が読み込み中・実表示と揃える。
+    // 高さの予約は付けず、窓は失敗文＋再試行ボタンなりの高さになる
+    // （スライス28）。
     return (
       <section className="win activity" aria-label="最近の活動">
         <div className="log">
@@ -83,10 +86,11 @@ export default function ActivityLog() {
   }
 
   if (state.status === "loading") {
-    // 読み込み中は、最大表示（要約行＋5行）と同じ高さの窓に骨組みだけを置く。
+    // 読み込み中は、最大表示（要約行＋5行）と同じ高さの窓（.log-reserve）に
+    // 骨組みだけを置く。
     return (
       <section className="win activity" aria-label="最近の活動">
-        <div className="log" aria-hidden="true">
+        <div className="log log-reserve" aria-hidden="true">
           <div className="log-summary">
             <div className="faces">
               {[0, 1, 2, 3].map((i) => (
@@ -110,9 +114,11 @@ export default function ActivityLog() {
   }
 
   const { totals, badges, entries } = state;
+  // 活動の行がある実表示は読み込み中と同じ高さを保つ。活動が0件なら
+  // 予約は付けず、窓は要約行なりの高さに縮む（スライス28）。
   return (
     <section className="win activity" aria-label="最近の活動">
-      <div className="log">
+      <div className={entries.length > 0 ? "log log-reserve" : "log"}>
         <div className="log-summary">
           {badges.length > 0 && (
             <div className="faces" aria-hidden="true">

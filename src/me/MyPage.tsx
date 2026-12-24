@@ -102,7 +102,7 @@ export default function MyPage() {
           ブラウザ拡張の鍵が使えるようになるか、拡張の鍵を使うのをやめると、あなたの投稿がここに並びます。
         </p>
       ) : (
-        // 鍵の確認中は文言を出さず、失敗・0件と同じ最小高の箱に骨組みだけを置く（スライス21）
+        // 鍵の確認中は文言を出さず、最小高を確保した箱に骨組みだけを置く（スライス21）
         <div className="feed-status feed-reserve" aria-hidden="true">
           <span className="skel skel-feed-line" style={{ width: "82%" }} />
           <span className="skel skel-feed-line" style={{ width: "64%" }} />
@@ -457,7 +457,7 @@ function OwnPosts({ pubkey, reloadKey }: { pubkey: string; reloadKey: number }) 
 
   if (state.status === "error") {
     return (
-      <div className="feed-status feed-reserve">
+      <div className="feed-status">
         <p>写真を読み込めませんでした。通信状態を確認して、もう一度お試しください。</p>
         <button type="button" className="feed-retry" onClick={() => setAttempt((n) => n + 1)}>
           もう一度読み込む

@@ -3,9 +3,11 @@
 // 写真の枚数・協力者数・最新の寄せ手）をカードで出す。進み具合は写真の
 // 枚数で出す（面の充足で測る仕様は 2026-12-24 に全廃）。
 // 読み込み中は実カードと同じ構造の骨組み（協力の行・末尾の追加導線まで含む）を
-// 出す。取得に失敗したら骨組みはやめ、読み込み中の並びと同じ高さの箱で
-// 失敗を伝える（骨組みのままだと「まだ読み込み中」に見えるため。スライス25）。
-// どの状態でも全体の高さが変わらず、下の要素が動かないようにする（スライス21）。
+// 出し、高さを確保して下の要素が動かないようにする（スライス21）。
+// 取得に失敗したら骨組みはやめ、失敗表示に切り替える（骨組みのままだと
+// 「まだ読み込み中」に見えるため。スライス25）。高さの確保は読み込み中
+// だけのもので、失敗表示は失敗文＋再試行ボタンなりの高さにする
+// （失敗文の下に広い空白を残さない。スライス28）。
 // 場所の一覧は「組み込み定義＋定義イベント」の統合（place-feed の
 // loadAllPlaceDataShared が同じ取得から返す）で、利用者が追加した場所も
 // カードに出る。一覧の末尾には場所の追加導線（AddPlaceForm）を置く。
@@ -21,16 +23,6 @@ import { loadAllPlaceDataShared, type AllPlaceData, type PlacePosts } from "./pl
 import { placePageHref } from "./place-definitions.ts";
 
 const EMPTY_POSTS: PlacePosts = { posts: [] };
-
-// 失敗表示の箱の高さ（スライス25）。読み込み中の並び（骨組みカード＋末尾の
-// 追加導線の箱）と同じ高さを確保し、失敗に切り替わっても下が動かないように
-// する。実測（390px幅・M PLUS Rounded 1c）: 骨組みカードは 142.5px＋下の
-// 余白 12px、末尾の追加導線の箱は 134px。カードの高さはスライス27の
-// フォント変更（Zen Maru Gothic → M PLUS Rounded 1c）に合わせて再実測した
-// （変更前の実測は 149.5px で、そのままだと失敗表示が読み込み中の並びより
-// カード1枚あたり 7px 高くなっていた）。
-const SKELETON_CARD_PITCH_PX = 154.5;
-const ADD_PLACE_ENTRY_HEIGHT_PX = 134;
 
 type CardsState =
   | { status: "loading" }
@@ -80,17 +72,12 @@ export default function PlaceCards({ places }: { places: readonly Place[] }) {
   }
 
   if (state.status === "error") {
-    // 取得に失敗したら骨組みはやめ、読み込み中の並びと同じ高さの箱で
-    // 失敗を伝える（スライス25）。
+    // 取得に失敗したら骨組みはやめ、失敗表示に切り替える（スライス25）。
+    // 高さは確保せず、失敗文＋再試行ボタンなりの高さにする（スライス28）。
     return (
       <>
         <h2 className="place-list-title">最近集まっている場所</h2>
-        <div
-          className="win place-list-error-box"
-          style={{
-            minHeight: places.length * SKELETON_CARD_PITCH_PX + ADD_PLACE_ENTRY_HEIGHT_PX,
-          }}
-        >
+        <div className="win place-list-error-box">
           <p>場所の集まり具合を読み込めませんでした。通信状態を確認して、もう一度お試しください。</p>
           <button type="button" className="feed-retry" onClick={() => setAttempt((n) => n + 1)}>
             もう一度読み込む
