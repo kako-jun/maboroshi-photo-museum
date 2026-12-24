@@ -31,10 +31,13 @@ describe("pinnablePlaces", () => {
     expect(pinnablePlaces([])).toEqual([]);
   });
 
-  it("現在の場所定義は全件座標未設定なので、ピンは0件になる", () => {
-    // 座標は確認できた場所だけに足す（推測で入れない）。全件に座標が
-    // 入るまではこのテストがピン0件の現状を固定する。
-    expect(pinnablePlaces(PLACES)).toEqual([]);
+  it("現在の場所定義でピンになるのは金沢・ダイエー跡だけ", () => {
+    // 座標は確認できた場所だけに足す（推測で入れない）。実在が確認できた
+    // ダイエー跡だけが座標を持ち、架空の3件（犀川プール・小坂駅・
+    // 北陸駅前食堂）には座標が無いのでピンは立たない。
+    const result = pinnablePlaces(PLACES);
+    expect(result.map((r) => r.place.id)).toEqual(["daiei-kanazawa"]);
+    expect(result[0]).toMatchObject({ lat: 36.5713, lng: 136.6547 });
   });
 
   it("入力の配列を変更しない", () => {

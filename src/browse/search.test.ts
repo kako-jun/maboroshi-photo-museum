@@ -4,7 +4,7 @@ import type { Place } from "../data/places.ts";
 import { matchPlaces, normalizeQuery } from "./search.ts";
 
 const PLACES_FIXTURE: readonly Place[] = [
-  { id: "a", name: "金沢・ダイエー跡", eraNote: "1998年閉店", facets: [] },
+  { id: "a", name: "金沢・ダイエー跡", eraNote: "1981年開店・2005年閉店", facets: [] },
   { id: "b", name: "犀川プール", eraNote: "2009年閉鎖", facets: [] },
   { id: "c", name: "旧・北陸駅前食堂", eraNote: "1987年閉店", facets: [] },
 ];
