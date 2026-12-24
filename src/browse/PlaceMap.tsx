@@ -10,11 +10,16 @@
 // 取得に失敗した場合は、渡された定義（組み込み）の座標だけで描く。
 // 座標のない場所は、地図下の一覧からのみ入れる。
 // 意匠は global.css の .map-* を使う。タイル自体は標準のまま、枠とピンで寄せる。
+//
+// タッチ操作は協調ジェスチャ（cooperative-gestures.ts、スライス32）:
+// 1本指のスワイプはページスクロールに譲り、2本指で地図を動かす。
+// 1本指で動かそうとすると「2本指で地図を動かせます」のヒントを出す。
 
 import { useEffect, useRef } from "react";
 import "leaflet/dist/leaflet.css";
 import { findPlace } from "../data/places.ts";
 import type { Place } from "../data/places.ts";
+import { attachCooperativeGestures } from "./cooperative-gestures.ts";
 import { PIN_ICON_ANCHOR, PIN_ICON_HTML, PIN_ICON_SIZE } from "./pin-icon.ts";
 import { pinnablePlaces } from "./pinnable.ts";
 import { loadDerivedPlaceLocations } from "./place-location.ts";
@@ -32,16 +37,28 @@ const INITIAL_ZOOM = 13;
 
 export default function PlaceMap({ places }: { places: readonly Place[] }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const hintRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
     let map: import("leaflet").Map | undefined;
+    let detachGestures: (() => void) | undefined;
 
     void (async () => {
       const L = await import("leaflet");
       if (cancelled || !containerRef.current) return;
 
       map = L.map(containerRef.current).setView(INITIAL_CENTER, INITIAL_ZOOM);
+      // 協調ジェスチャは地図ができた直後から効かせる（ピンの読み込みを待たない）。
+      // 普段のドラッグは有効が既定（マウス操作は従来どおり）。
+      if (hintRef.current) {
+        detachGestures = attachCooperativeGestures(
+          map.dragging,
+          containerRef.current,
+          hintRef.current,
+          { draggingByDefault: true },
+        );
+      }
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
         attribution:
@@ -85,9 +102,17 @@ export default function PlaceMap({ places }: { places: readonly Place[] }) {
 
     return () => {
       cancelled = true;
+      detachGestures?.();
       map?.remove();
     };
   }, [places]);
 
-  return <div ref={containerRef} className="map-canvas" aria-label="場所の地図" />;
+  return (
+    <div className="map-holder">
+      <div ref={containerRef} className="map-canvas" aria-label="場所の地図" />
+      <div ref={hintRef} className="map-gesture-hint" aria-hidden="true">
+        2本指で地図を動かせます
+      </div>
+    </div>
+  );
 }
