@@ -2,7 +2,9 @@
 
 /* まぼろし写真館のデザインシステム（スライス17、2026-12-24 kako 承認の B案）。
    ドラクエ風テーマ: 濃紺の夜空＋白太枠のウィンドウ＋金。フォントは
-   Zen Maru Gothic（見出し 700／本文 400）で、明朝は使わない。
+   M PLUS Rounded 1c（見出し 700／本文 400）で、明朝は使わない。
+   （スライス27、2026-12-24: 「文字がまだだめ。単なる角丸ゴシックのほうがいい」を受けて
+   標準的な角丸ゴシックの M PLUS Rounded 1c に変更。変更の経緯は DESIGN.md。）
    ウェイトは 400 と 700 の2種だけを使う（スライス18、2026-12-24: 「文字が太すぎる」を受けて 900／500 を廃止）。
    ライトテーマは持たない（ダーク一本）。
    写真そのものは元の色のまま出す（地の色で写真を無彩色化しない。DESIGN.md）。 */
@@ -22,7 +24,7 @@
   --ink-soft: #7a6e5c;
   /* 地図ピンの朱色は現行維持（タイル上で見やすい色）。 */
   --vermillion: #a83e26;
-  --font: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "Hiragino Sans",
+  --font: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Hiragino Sans",
     "Yu Gothic", "YuGothic", "Noto Sans CJK JP", sans-serif;
 }
 
