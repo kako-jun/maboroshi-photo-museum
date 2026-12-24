@@ -184,6 +184,9 @@ describe("SearchPage", () => {
     // 失敗しても場所の結果は残る。投稿欄は骨組みでなく失敗表示になっている。
     expect(screen.getByRole("link", { name: /金沢・ダイエー跡/ })).toBeInTheDocument();
     expect(container.querySelectorAll(".skel")).toHaveLength(0);
+    // 失敗は確定した状態なので予約（.feed-reserve）は付けず、失敗文＋
+    // ボタンなりの高さにする（スライス28）
+    expect(container.querySelector(".feed-reserve")).toBeNull();
     fireEvent.click(button);
     const img = await screen.findByRole("img");
     expect(img).toHaveAttribute("src", "https://example.com/daiei.jpg");

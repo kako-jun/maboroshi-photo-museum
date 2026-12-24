@@ -3,8 +3,9 @@
 // 場所の絞り込み対象は「組み込み定義＋定義イベント」の統合一覧で、
 // 起動時に組み込み定義で即座に探せ、統合一覧が届いたら差し替える
 // （取得に失敗したら組み込み定義のまま）。検索は入力の確定（ボタン or
-// Enter）で実行する。検索中は文言を出さず、失敗表示と同じ最小高
-// （.feed-reserve）の箱に骨組みだけを置く（スライス21）。
+// Enter）で実行する。検索中は文言を出さず、最小高（.feed-reserve）を
+// 確保した箱に骨組みだけを置く（スライス21）。予約は検索中だけのもので、
+// 取得失敗時は付けず、失敗表示は中身なりの高さにする（スライス28）。
 // 写真は元の色のまま出す。
 // 意匠は global.css の .search-* と .feed-* を使う。
 
@@ -114,7 +115,7 @@ export default function SearchPage() {
             </div>
           )}
           {state.status === "error" && (
-            <div className="feed-status feed-reserve">
+            <div className="feed-status">
               <p>投稿を読み込めませんでした。通信状態を確認して、もう一度お試しください。</p>
               <button
                 type="button"

@@ -17,7 +17,7 @@ vi.mock("./PlaceMiniMap.tsx", () => ({
   ),
 }));
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Place } from "../data/places.ts";
 import PlaceDetail from "./PlaceDetail.tsx";
@@ -63,6 +63,9 @@ describe("PlaceDetail", () => {
     expect(await screen.findByText(/この場所の写真はまだ集まっていません/)).toBeInTheDocument();
     expect(container.querySelector(".place-gathering")?.textContent).toContain("集まった写真 0枚");
     expect(container.querySelector(".place-gathering")?.textContent).toContain("写真を募集中");
+    // 0件は確定した状態なので写真領域の予約（.feed-reserve）は付けず、
+    // 文なりの高さにする（スライス28）
+    expect(container.querySelector(".feed-reserve")).toBeNull();
   });
 
   it("取得失敗なら骨組みをやめて失敗表示と再読み込みボタンを出す", async () => {
@@ -71,56 +74,15 @@ describe("PlaceDetail", () => {
     expect(await screen.findByText(/写真を読み込めませんでした/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "もう一度読み込む" })).toBeInTheDocument();
     // 失敗時は骨組み（集まり具合の箱・写真領域の予約箱）を残さず、失敗表示の
-    // 箱に切り替える（高さは読み込み中の実測で確保する。スライス25）
+    // 箱に切り替える（スライス25）
     expect(container.querySelectorAll(".skel")).toHaveLength(0);
     expect(container.querySelector(".place-gathering")).toBeNull();
     expect(container.querySelector(".feed-reserve")).toBeNull();
-    expect(container.querySelector(".place-detail-error")).not.toBeNull();
-  });
-
-  it("フォント読み込み完了後に測り直した高さで失敗表示の箱を確保する", async () => {
-    // Webフォントの確定で折り返しが変わり骨組みの高さが変わるケースを、
-    // offsetHeight の差し替えと fonts.ready の手動解決で再現する。
-    let resolveFonts!: () => void;
-    const fontsReady = new Promise<void>((resolve) => {
-      resolveFonts = resolve;
-    });
-    const originalFonts = document.fonts;
-    Object.defineProperty(document, "fonts", {
-      value: { ready: fontsReady },
-      configurable: true,
-    });
-    let height = 100;
-    const offsetSpy = vi
-      .spyOn(HTMLElement.prototype, "offsetHeight", "get")
-      .mockImplementation(() => height);
-    let rejectFetch!: (error: Error) => void;
-    loadPlacePostsMock.mockReturnValue(
-      new Promise((_, reject) => {
-        rejectFetch = reject;
-      }),
-    );
-    try {
-      const { container } = render(<PlaceDetail place={DEFINITION} />);
-      // マウント直後は 100px で測られる。フォント確定で高さが変わった
-      // 想定にして fonts.ready を解決すると、測り直されて 140px になる。
-      height = 140;
-      await act(async () => {
-        resolveFonts();
-      });
-      await act(async () => {
-        rejectFetch(new Error("no relay reachable"));
-      });
-      expect(await screen.findByText(/写真を読み込めませんでした/)).toBeInTheDocument();
-      const errorBox = container.querySelector<HTMLElement>(".place-detail-error");
-      expect(errorBox?.style.minHeight).toBe("140px");
-    } finally {
-      offsetSpy.mockRestore();
-      Object.defineProperty(document, "fonts", {
-        value: originalFonts,
-        configurable: true,
-      });
-    }
+    const errorBox = container.querySelector<HTMLElement>(".place-detail-error");
+    expect(errorBox).not.toBeNull();
+    // 失敗は確定した状態なので高さは確保せず（min-height を付けない）、
+    // 失敗文＋ボタンなりの高さにする（スライス28）
+    expect(errorBox?.style.minHeight).toBe("");
   });
 
   it("再読み込みボタンで取得を再実行し、成功すれば写真を出す", async () => {

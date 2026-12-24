@@ -51,10 +51,11 @@ describe("ActivityLog", () => {
     // 一瞬出て消える読み込み文言は出さない
     expect(screen.queryByText(/読み込んでいます/)).not.toBeInTheDocument();
     expect(screen.queryByText(/数えています/)).not.toBeInTheDocument();
-    // 最大表示と同じ高さの窓（.log の min-height）に、要約行の骨組み
-    // （顔＋2行の棒）と活動5行ぶんの骨組みが入る
+    // 最大表示と同じ高さの窓（.log-reserve の min-height）に、要約行の
+    // 骨組み（顔＋2行の棒）と活動5行ぶんの骨組みが入る
     const log = container.querySelector(".activity .log");
     expect(log).not.toBeNull();
+    expect(log?.classList.contains("log-reserve")).toBe(true);
     const summary = log?.querySelector(".log-summary");
     expect(summary).not.toBeNull();
     expect(summary?.querySelectorAll(".skel-face")).toHaveLength(4);
@@ -73,6 +74,11 @@ describe("ActivityLog", () => {
     ).toBeInTheDocument();
     // 活動の行は出ない
     expect(container.querySelectorAll(".log .row")).toHaveLength(0);
+    // 0件は確定した状態なので高さの予約（.log-reserve）は付けず、窓は
+    // 要約行なりの高さに縮む（スライス28）
+    expect(container.querySelector(".activity .log")?.classList.contains("log-reserve")).toBe(
+      false,
+    );
   });
 
   it("要約行の協力者は全場所を通じた distinct 数、写真は総数で出す", async () => {
@@ -105,6 +111,19 @@ describe("ActivityLog", () => {
     expect(rows[1]?.textContent).toContain("ありすさんが 金沢・ダイエー跡 に写真を 1枚 寄せました");
   });
 
+  it("活動の行がある実表示では、読み込み中と同じ高さの予約を保つ", async () => {
+    const byPlace = new Map<string, PlacePosts>([
+      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 1)] }],
+    ]);
+    loadSharedMock.mockResolvedValue({ places: PLACES, byPlace });
+    const { container } = render(<ActivityLog />);
+    expect(await screen.findByText(/寄せました/)).toBeInTheDocument();
+    // 実データ表示は従来どおり .log-reserve で最大表示と同じ高さを保つ
+    expect(container.querySelector(".activity .log")?.classList.contains("log-reserve")).toBe(
+      true,
+    );
+  });
+
   it("定義イベントで追加された場所の投稿も、統合一覧の名前でログに出る", async () => {
     const addedPlace = {
       id: "e".repeat(64),
@@ -131,6 +150,9 @@ describe("ActivityLog", () => {
     expect(log).not.toBeNull();
     expect(log?.querySelectorAll(".skel, .skel-face")).toHaveLength(0);
     expect(log?.querySelector(".log-summary")).toBeNull();
+    // 失敗は確定した状態なので高さの予約（.log-reserve）は付けず、窓は
+    // 失敗文＋ボタンなりの高さに縮む（スライス28）
+    expect(log?.classList.contains("log-reserve")).toBe(false);
   });
 
   it("再読み込みで取得し直し、成功すれば要約行と活動を出す", async () => {

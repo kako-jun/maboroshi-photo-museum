@@ -1,7 +1,9 @@
 // トップページの実フィード欄（React 島）。ブラウザ側で Nostr リレーから
 // タグ付き投稿を取得して並べる。読み込み中／0件／取得失敗の3状態を持つ。
-// 読み込み中は文言を出さず、0件・失敗と同じ最小高（.feed-reserve）の箱に
-// 骨組みだけを置き、差し替えても下が動かないようにする（スライス21）。
+// 読み込み中は文言を出さず、最小高（.feed-reserve）を確保した箱に骨組み
+// だけを置き、差し替えても下が動かないようにする（スライス21）。
+// 予約は読み込み中だけのもので、状態が確定したら（0件・取得失敗）箱は
+// 中身なりの高さに縮む（スライス28）。
 // 写真は元の色のまま出す（灰色化しない）。意匠は global.css の .feed-* を使う。
 
 import { useEffect, useState } from "react";
@@ -44,7 +46,7 @@ export default function PhotoFeed() {
 
   if (state.status === "error") {
     return (
-      <div className="feed-status feed-reserve">
+      <div className="feed-status">
         <p>写真を読み込めませんでした。通信状態を確認して、もう一度お試しください。</p>
         <button type="button" className="feed-retry" onClick={() => setAttempt((n) => n + 1)}>
           もう一度読み込む
@@ -55,7 +57,7 @@ export default function PhotoFeed() {
 
   if (state.posts.length === 0) {
     return (
-      <p className="feed-status feed-reserve">
+      <p className="feed-status">
         まだ写真が集まっていません。閉店した店、取り壊された建物、なくなった駅――もう行けない場所の写真が投稿されると、ここに並びます。最初の一枚をお待ちしています。
       </p>
     );
