@@ -791,6 +791,16 @@ describe("PostComposer", () => {
       expect(screen.getByText("ピッカー: ピンなし")).toBeInTheDocument();
     });
 
+    it("導出の取得に失敗しても「ピンなし」としてピン設定の欄が出る", async () => {
+      storeDummyKey();
+      fetchTaggedMock.mockRejectedValue(new Error("リレーに接続できない"));
+      render(<PostComposer />);
+      selectPool();
+      expect(await screen.findByText("場所のピン（任意）")).toBeInTheDocument();
+      expect(screen.getByText(/にはまだピンがありません/)).toBeInTheDocument();
+      expect(screen.getByText("ピッカー: ピンなし")).toBeInTheDocument();
+    });
+
     it("投稿から導出されたピンが既にある場所では欄が出ない", async () => {
       storeDummyKey();
       fetchTaggedMock.mockResolvedValue([
