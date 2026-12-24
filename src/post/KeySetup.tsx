@@ -3,7 +3,7 @@
 // - useNip07Available: NIP-07 拡張の遅延注入に追随する再検出フック。
 // - KeySetup: 未鍵の初回に出す、鍵の用意フロー（新規作成／NIP-07／nsec 取り込み）。
 // - NsecImportForm: nsec 取り込みの入力部品（KeySetup と鍵の操作欄で共用）。
-// - NsecBackup: ローカル鍵の控え（nsec エクスポート）。details 内の明示操作でのみ表示する。
+// - NsecBackup: ローカル鍵（nsec）そのものの表示。details 内の明示操作でのみ表示する。
 //
 // 鍵そのものの読み書き・署名は nostr/keys.ts の責務で、ここは表示と操作だけを持つ。
 
@@ -107,7 +107,7 @@ export function NsecImportForm({
             取り込むと、投稿に使う鍵が取り込んだ鍵に切り替わります。これまでの投稿は前の鍵のまま残ります。
             {confirming.replacingNip07
               ? "拡張側の鍵は拡張の中に残るので、あとから「ブラウザ拡張（NIP-07）の鍵を使う」を選び直せば、前の鍵でも投稿できます。"
-              : "今の鍵の控え（nsec）を取っていないと、前の鍵では二度と投稿できなくなります。"}
+              : "今の鍵（nsec）を保存していないと、前の鍵では二度と投稿できなくなります。"}
           </p>
           <button type="button" className="post-secondary" onClick={doImport}>
             本当に取り込む
@@ -175,15 +175,15 @@ export function KeySetup({
   );
 }
 
-/** ローカル鍵の控え（nsec エクスポート）。無くすと投稿者として戻れなくなるため案内する。 */
+/** ローカル鍵（nsec）そのものの表示。無くすと投稿者として戻れなくなるため案内する。 */
 export function NsecBackup() {
   const [nsec, setNsec] = useState<string | null>(null);
   return (
     <details className="post-backup">
-      <summary>鍵の控え（nsec）を表示する</summary>
+      <summary>鍵（nsec）を表示する</summary>
       <p className="post-note">
         この鍵が投稿者としてのあなたの証明です。ブラウザのデータを消すと鍵も消えるので、
-        大事な写真を投稿する前に控えておいてください。他人には見せないでください。
+        大事な写真を投稿する前に保存しておいてください。他人には見せないでください。
       </p>
       {nsec === null ? (
         <button type="button" className="post-secondary" onClick={() => setNsec(exportNsec())}>
