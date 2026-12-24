@@ -432,30 +432,33 @@ a.card {
   margin: 0 0 10px;
 }
 
-/* トップの協力ストリップ（ヒーロー内）。顔バッジ＋協力者数＋写真総数。
-   高さは一番背の高い実表示（0件時＝誘いの文まで3行）で固定し、読み込み中・
-   取得失敗・実表示のどの状態でもヒーローの高さが変わらないようにする
-   （スライス21）。 */
-.party {
+/* トップの活動ログ（メッセージウィンドウ）。 */
+.activity {
+  margin: 0 16px 12px;
+  padding: 14px 16px;
+}
+
+/* 活動ログ冒頭の要約行（協力の総数）。顔バッジ＋協力者数＋写真総数を、
+   最近の動きと同じ窓の冒頭に置く。以前はヒーロー内の協力ストリップに
+   出していたが、ヒーローに可変の読み込み情報を置かないため移設した
+   （スライス24）。下の区切り線で活動の行と分ける。 */
+.log-summary {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 14px;
-  background: rgba(5, 8, 28, 0.55);
-  border: 2px solid rgba(255, 255, 255, 0.28);
-  border-radius: 10px;
-  padding: 9px 12px;
-  min-height: 84px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 2px solid rgba(255, 255, 255, 0.18);
 }
-/* 協力ストリップの骨組みの顔（実バッジと同じ 26px の丸） */
+/* 要約行の骨組みの顔（実バッジと同じ 26px の丸） */
 .skel-face {
   background: rgba(255, 255, 255, 0.16);
 }
-.party .faces {
+.log-summary .faces {
   display: flex;
   flex: none;
 }
-.party .faces span {
+.log-summary .faces span {
   width: 26px;
   height: 26px;
   border-radius: 50%;
@@ -468,24 +471,18 @@ a.card {
   margin-left: -6px;
   color: #fff;
 }
-.party .faces span:first-child {
+.log-summary .faces span:first-child {
   margin-left: 0;
 }
-.party p {
+.log-summary p {
   font-size: 12.5px;
   line-height: 1.6;
   color: var(--sub);
   margin: 0;
 }
-.party p b {
+.log-summary p b {
   color: var(--gold);
   font-size: 13.5px;
-}
-
-/* トップの活動ログ（メッセージウィンドウ）。 */
-.activity {
-  margin: 0 16px 12px;
-  padding: 14px 16px;
 }
 
 /* トップの場所一覧の末尾の場所追加導線（PlaceCards 島）。
@@ -505,10 +502,13 @@ a.card {
 .log {
   font-size: 13.5px;
   line-height: 2;
-  /* 活動ログは最大5行で一番背が高くなる。読み込み中・取得失敗でも
+  /* 活動ログは「要約行＋最大5行」で一番背が高くなる。読み込み中・取得失敗でも
      その高さを確保し、実データに差し替わっても下が動かないようにする
-     （スライス21）。5行×27px＝135px（末尾の ▼ は廃止。スライス23）。 */
-  min-height: 135px;
+     （スライス21）。内訳: 要約行は本文が折り返す場合の2行（12.5px×1.6×2
+     ＝40px）に下の区切り（パディング10px＋枠2px＋余白10px＝22px）を足して
+     62px、活動の行は 27px×5行＝135px、合計 197px
+     （末尾の ▼ は廃止。スライス23。要約行はスライス24で追加）。 */
+  min-height: 197px;
 }
 /* 行頭の ▶ と末尾の ▼ は「押すと展開する」操作部品に見えて誤解を招く
    ため廃止した（スライス23）。行頭記号は付けない。 */

@@ -1,8 +1,8 @@
 // 「みんなで協力して集める」表示のための集計（純粋関数、DOM・ネットワーク非依存）。
 //
 // 協力の単位は投稿者（pubkey）と写真（投稿に含まれる画像）で、面の充足は
-// state/gauge.ts の computeGauge が正。ここでは場所カード・トップの協力
-// ストリップ・活動ログ・場所ページに出す「協力者数／写真総数／最新の寄せ手」を、
+// state/gauge.ts の computeGauge が正。ここでは場所カード・活動ログ（冒頭の
+// 要約行を含む）・場所ページに出す「協力者数／写真総数／最新の寄せ手」を、
 // 取得済みの投稿（browse/place-feed の PlacePosts）から導く。
 // 表示名（authorLabel）は取得側で解決済みのものを使う。
 
@@ -39,7 +39,7 @@ export function summarizePlaceGathering(posts: readonly PhotoPost[]): PlaceGathe
   return { contributorCount: contributors.size, photoCount, latestPost };
 }
 
-/** 全場所ぶんの協力の集計（トップの協力ストリップ用）。 */
+/** 全場所ぶんの協力の集計（トップの活動ログの要約行用）。 */
 export interface GatheringTotals {
   /** 全場所を通じた投稿者の distinct 数（同じ人が複数場所に寄せても1人）。 */
   contributorCount: number;
@@ -66,7 +66,7 @@ export function summarizeAllGathering(
   return { contributorCount: contributors.size, photoCount, postCount };
 }
 
-/** 協力ストリップの顔バッジ（投稿者の頭文字と色）。色は pubkey から決定的に選ぶ。 */
+/** 活動ログの要約行に出す顔バッジ（投稿者の頭文字と色）。色は pubkey から決定的に選ぶ。 */
 export interface ContributorBadge {
   /** 表示名の頭文字（引けなければ短縮表示の頭文字）。 */
   initial: string;
@@ -94,7 +94,7 @@ function colorIndexFor(pubkey: string): number {
 }
 
 /**
- * 協力ストリップに出す顔バッジを、新しい投稿の著者から順に distinct で集める。
+ * 活動ログの要約行に出す顔バッジを、新しい投稿の著者から順に distinct で集める。
  * 投稿が無い場合は空配列。
  */
 export function contributorBadges(

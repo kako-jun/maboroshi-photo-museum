@@ -136,8 +136,8 @@ export function loadAllPlaceDataShared(limit = 200): Promise<AllPlaceData> {
 let sharedAllPlacePosts: Promise<ReadonlyMap<string, PlacePosts>> | null = null;
 
 /**
- * loadAllPlacePosts の共有版。トップページの複数の島（場所カード・協力
- * ストリップ・活動ログ）が同じ取得を二重に走らせないよう、最初の呼び出しの
+ * loadAllPlacePosts の共有版。トップページの複数の島（場所カード・活動
+ * ログ）が同じ取得を二重に走らせないよう、最初の呼び出しの
  * Promise をモジュール内で共有する。実体は loadAllPlaceDataShared と同じ
  * 1回の取得で、こちらは投稿の組だけを返す。失敗した場合は共有を破棄し、
  * 次の呼び出し（再読み込み）で取得し直せるようにする。
