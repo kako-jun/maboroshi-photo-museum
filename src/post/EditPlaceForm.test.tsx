@@ -174,4 +174,65 @@ describe("EditPlaceForm", () => {
     expect(published.tags).toContainEqual(["place-location", "36.55,136.65"]);
     expect(onEdited.mock.calls[0]?.[0].location).toEqual({ lat: 36.55, lng: 136.65 });
   });
+
+  it("導出ピンの取得に失敗すると保存できず、再試行で取得できると保存できる", async () => {
+    storeDummyKey();
+    const pinless: Place = { id: PLACE.id, name: "旧・山田商店", eraNote: "" };
+    fetchTaggedEventsMock.mockRejectedValueOnce(new Error("network error")).mockResolvedValue([
+      {
+        id: "p".repeat(64),
+        pubkey: "f".repeat(64),
+        created_at: 1766625000,
+        kind: 1,
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", PLACE.id],
+          ["place-location", "36.55,136.65"],
+        ],
+        content: "https://example.com/a.jpg",
+        sig: "sig",
+      } satisfies NostrEvent,
+    ]);
+    const onEdited = vi.fn<(place: Place) => void>();
+    render(<EditPlaceForm place={pinless} onEdited={onEdited} />);
+    // 取得に失敗したら、失敗表示と再試行ボタンが出て、保存はできない
+    // （定義のピンだけで保存を解禁すると、導出ピンを意図せず消す
+    // 編集になりうるため）。
+    expect(
+      await screen.findByText(/ピンを確認するための情報を読み込めませんでした/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "場所を編集する" })).toBeDisabled();
+    expect(publishMock).not.toHaveBeenCalled();
+    // 再試行で取得できれば、導出ピンが初期値になり、保存できる。
+    fireEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
+    expect(await screen.findByText("ピッカー: 36.55,136.65")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/ピンを確認するための情報を読み込めませんでした/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "場所を編集する" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "場所を編集する" }));
+    await waitFor(() => {
+      expect(publishMock).toHaveBeenCalledTimes(1);
+    });
+    const published = publishMock.mock.calls[0]?.[0] as NostrEvent;
+    expect(published.tags).toContainEqual(["place-location", "36.55,136.65"]);
+    expect(onEdited.mock.calls[0]?.[0].location).toEqual({ lat: 36.55, lng: 136.65 });
+  });
+
+  it("導出ピンの取得に再試行しても失敗すると、引き続き保存できない", async () => {
+    storeDummyKey();
+    const pinless: Place = { id: PLACE.id, name: "旧・山田商店", eraNote: "" };
+    fetchTaggedEventsMock.mockRejectedValue(new Error("network error"));
+    render(<EditPlaceForm place={pinless} />);
+    expect(
+      await screen.findByText(/ピンを確認するための情報を読み込めませんでした/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
+    // 再試行しても失敗すれば、失敗表示が戻り、保存できないままになる。
+    expect(
+      await screen.findByText(/ピンを確認するための情報を読み込めませんでした/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "場所を編集する" })).toBeDisabled();
+    expect(publishMock).not.toHaveBeenCalled();
+  });
 });

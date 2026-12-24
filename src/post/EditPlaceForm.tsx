@@ -17,8 +17,10 @@
 // （browse/place-location.ts の loadDerivedPlaceLocations）で補う。
 // 解決が終わるまでは送信できない（導出されたピンを見落としたまま
 // 保存して、ピンを意図せず外してしまわないため）。解決に失敗した
-// 場合は定義のピンのみで続ける（導出ピンの見落としはありうるが、
-// その場合も利用者が地図で確認してから保存する前提）。
+// 場合も送信できないままにし、失敗表示と再試行を出す（定義のピン
+// だけで送信を解禁すると、導出ピンだけがある場所で、名前だけを
+// 直したつもりの編集が既存の導出ピンを意図せず消してしまうため）。
+// 再試行で解決できれば通常どおり送信できる。
 
 import { useEffect, useRef, useState } from "react";
 import { loadDerivedPlaceLocations } from "../browse/place-location.ts";
@@ -58,6 +60,11 @@ export default function EditPlaceForm({
   const [pinFromPosts, setPinFromPosts] = useState(false);
   // 現在のピンの解決（導出の取得）が終わったか。終わるまで保存しない。
   const [pinSettled, setPinSettled] = useState(place.location !== undefined);
+  // 導出の取得に失敗したか。失敗中は保存できないまま（pinSettled は
+  // false のまま）、失敗表示と再試行を出す。再試行のたびに pinAttempt
+  // を進めて取得し直す。
+  const [pinLoadFailed, setPinLoadFailed] = useState(false);
+  const [pinAttempt, setPinAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>({ status: "idle" });
   // 二重送信防止の ref ガード（AddPlaceForm と同じ作法）。
   const submittingRef = useRef(false);
@@ -78,15 +85,25 @@ export default function EditPlaceForm({
           setPin(resolved);
           setPinFromPosts(true);
         }
+        setPinLoadFailed(false);
         setPinSettled(true);
       })
       .catch(() => {
-        if (!cancelled) setPinSettled(true);
+        // 失敗時は保存を解禁しない（pinSettled は false のまま）。
+        // 導出ピンを見落としたまま保存を許すと、意図せずピンを消す
+        // 編集になりうるため、再試行で解決するまで待つ。
+        if (!cancelled) setPinLoadFailed(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [place.id, place.location]);
+  }, [place.id, place.location, pinAttempt]);
+
+  /** 導出ピンの取得の再試行。失敗表示を消して、取得をやり直す。 */
+  function handlePinRetry() {
+    setPinLoadFailed(false);
+    setPinAttempt((n) => n + 1);
+  }
 
   /** 利用者によるピンの変更（地図のタップ・ドラッグ）。解決の追随はここで終わる。 */
   function handlePinChange(next: PlaceLocation) {
@@ -203,6 +220,16 @@ export default function EditPlaceForm({
         </p>
       ) : (
         <p className="post-note">地図をタップするとピンを置けます。ピンはドラッグで動かせます。</p>
+      )}
+      {pinLoadFailed && (
+        <>
+          <p className="post-error">
+            ピンを確認するための情報を読み込めませんでした。通信状態を確認して、もう一度お試しください。
+          </p>
+          <button type="button" className="feed-retry" onClick={handlePinRetry} disabled={working}>
+            もう一度読み込む
+          </button>
+        </>
       )}
 
       {phase.status === "error" && <p className="post-error">{phase.message}</p>}
