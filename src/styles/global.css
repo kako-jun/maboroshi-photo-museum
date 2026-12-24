@@ -254,6 +254,18 @@ nav svg {
 .feed-status p {
   margin: 0 0 10px;
 }
+/* 写真一覧の末尾領域の予約（スライス21）。読み込み中の骨組み・0件の文・
+   失敗表示のどれでも同じ最小高を確保し、差し替えで下が動かないようにする。
+   0件の文（最大で約5行≒126px）に合わせて 128px を確保する。 */
+.feed-reserve {
+  min-height: 128px;
+}
+/* 予約箱の中に置く骨組みの行（文の代わりの淡い棒） */
+.skel-feed-line {
+  display: block;
+  height: 14px;
+  margin-bottom: 10px;
+}
 .feed-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -380,16 +392,54 @@ a.card {
   border-radius: 4px;
   vertical-align: middle;
 }
+/* 骨組みは「最終表示と同じ高さの箱を先に確保する」のが作法（スライス21）。
+   読み込み中の一時的な文言（「集めています…」等）は出さず、実データに
+   差し替わっても下の要素が動かないようにする。flex の子になる骨組みは
+   実テキストの行ボックス（1.5em）と同じ高さにして、行の高さを一致させる。 */
 .skel-meta {
   width: 84px;
-  height: 13px;
+  height: 1.5em;
 }
-/* 取得失敗の注記は見出しの位置から出す（.feed-status の左右マージンに合わせる） */
-.place-list-error {
-  margin-top: 22px;
+/* 場所カードの骨組み（名前・時代メモはブロック内の棒にし、行ボックスは
+   ラッパーが保つ。協力の行は flex なので 1.5em で実テキストと揃える） */
+.skel-name {
+  width: 55%;
+  height: 14px;
+}
+.skel-sub {
+  width: 40%;
+  height: 11px;
+}
+.skel-coop {
+  width: 96px;
+  height: 1.5em;
+}
+/* 場所追加導線の骨組みボタン（実ボタンと同じ 46px＋上の余白） */
+.skel-button {
+  display: block;
+  height: 46px;
+  margin-top: 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.16);
+}
+/* 場所一覧の失敗表示の箱。場所追加導線（.add-place-entry）と高さを揃え、
+   読み込み中→失敗→実データで箱の高さが変わらないようにする。 */
+.place-list-error-box {
+  margin: 0 16px 12px;
+  padding: 14px 16px;
+  min-height: 134px;
+}
+.place-list-error-box p {
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--sub);
+  margin: 0 0 10px;
 }
 
-/* トップの協力ストリップ（ヒーロー内）。顔バッジ＋協力者数＋写真総数。 */
+/* トップの協力ストリップ（ヒーロー内）。顔バッジ＋協力者数＋写真総数。
+   高さは一番背の高い実表示（0件時＝誘いの文まで3行）で固定し、読み込み中・
+   取得失敗・実表示のどの状態でもヒーローの高さが変わらないようにする
+   （スライス21）。 */
 .party {
   display: flex;
   align-items: center;
@@ -399,6 +449,11 @@ a.card {
   border: 2px solid rgba(255, 255, 255, 0.28);
   border-radius: 10px;
   padding: 9px 12px;
+  min-height: 84px;
+}
+/* 協力ストリップの骨組みの顔（実バッジと同じ 26px の丸） */
+.skel-face {
+  background: rgba(255, 255, 255, 0.16);
 }
 .party .faces {
   display: flex;
@@ -437,10 +492,13 @@ a.card {
   padding: 14px 16px;
 }
 
-/* トップの場所一覧の末尾の場所追加導線（PlaceCards 島）。 */
+/* トップの場所一覧の末尾の場所追加導線（PlaceCards 島）。
+   min-height は失敗表示の箱（.place-list-error-box）と揃え、状態が
+   切り替わっても末尾の箱の高さが変わらないようにする（スライス21）。 */
 .add-place-entry {
   margin: 0 16px 12px;
   padding: 14px 16px;
+  min-height: 134px;
 }
 .add-place-lead {
   font-size: 14px;
@@ -451,6 +509,10 @@ a.card {
 .log {
   font-size: 13.5px;
   line-height: 2;
+  /* 活動ログは最大5行＋▼で一番背が高くなる。読み込み中・取得失敗でも
+     その高さを確保し、実データに差し替わっても下が動かないようにする
+     （スライス21）。5行×27px＋▼行≒150px。 */
+  min-height: 150px;
 }
 .log .row::before {
   content: "▶ ";
@@ -511,11 +573,26 @@ a.card {
 .place-facets li.is-filled .place-facet-mark {
   color: var(--gold);
 }
+/* 場所ページのゲージ骨組み（スライス21）。見出し行は flex なので実テキストの
+   行ボックス（1.5em）と高さを揃え、面の印は実表示の1em幅の空きにする。 */
+.skel-gauge-head {
+  width: 120px;
+  height: 1.5em;
+}
+.skel-facet-mark {
+  width: 1em;
+  height: 14px;
+}
 
 /* 投稿ページ（鍵の用意＋投稿フォーム）。React 島（PostComposer）が描く。 */
 .post-card {
   margin: 0 16px 12px;
   padding: 16px;
+}
+/* マイページの鍵確認中の予約カード（スライス21）。確認中の一時的な文言は
+   出さず、骨組みだけを置く。 */
+.key-checking {
+  min-height: 168px;
 }
 .post-label {
   display: block;
@@ -863,6 +940,25 @@ a.card {
 .post-cta svg {
   flex: none;
   display: block;
+}
+/* 汎用場所ページ（DynamicPlacePage 島）の読み込み中・失敗時の予約
+   （スライス21）。見出し＋投稿ボタン＋ゲージ＋写真領域の骨組み一式と
+   同じ高さを確保し、失敗表示に切り替わっても高さが変わらないようにする。 */
+.place-page-reserve {
+  min-height: 500px;
+}
+/* 汎用場所ページの骨組み（見出し・時代メモはブロック内の棒にし、行ボックスは
+   ラッパーが保つ。投稿ボタンは .post-cta の寸法のまま地の色だけ変える） */
+.skel-title {
+  width: 60%;
+  height: 20px;
+}
+.skel-era {
+  width: 45%;
+  height: 11px;
+}
+.skel-cta {
+  background: rgba(255, 255, 255, 0.16);
 }
 
 /* 地図ページの場所の一覧（MapPlaceList 島が描く。全件。座標の有無によらず

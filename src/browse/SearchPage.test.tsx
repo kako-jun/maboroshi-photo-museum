@@ -117,11 +117,13 @@ describe("SearchPage", () => {
     expect(link).toHaveAttribute("href", `/place/?id=${addedPlace.id}`);
   });
 
-  it("投稿の取得が終わるまでは検索中を出す", async () => {
+  it("投稿の取得が終わるまでは文言を出さず、予約箱に骨組みだけを出す", async () => {
     loadSearchPostsMock.mockReturnValue(new Promise(() => {}));
     const { container } = render(<SearchPage />);
     searchFor(container, "ダイエー");
-    expect(await screen.findByText("探しています…")).toBeInTheDocument();
+    // 一瞬出て消える検索中文言は出さず、予約箱（.feed-reserve）の骨組みを出す
+    expect(screen.queryByText(/探しています/)).not.toBeInTheDocument();
+    expect(container.querySelector(".feed-reserve .skel")).not.toBeNull();
     // 場所の結果は取得を待たずに出る。
     expect(screen.getByRole("link", { name: /金沢・ダイエー跡/ })).toBeInTheDocument();
   });
@@ -158,7 +160,10 @@ describe("SearchPage", () => {
     loadSearchPostsMock.mockReturnValue(pending.promise);
     const { container } = render(<SearchPage />);
     searchFor(container, "ダイエー");
-    expect(await screen.findByText("探しています…")).toBeInTheDocument();
+    // 検索中（予約箱の骨組みが出ている）ことを確認してから、割り込みの検証へ進む
+    await vi.waitFor(() => {
+      expect(container.querySelector(".feed-reserve .skel")).not.toBeNull();
+    });
     // 空白の検索で未検索（idle）に戻す。
     searchFor(container, "  　 ");
     expect(screen.getByText(/場所の名前や、投稿に書かれた言葉で探せます/)).toBeInTheDocument();

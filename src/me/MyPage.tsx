@@ -102,7 +102,12 @@ export default function MyPage() {
           ブラウザ拡張の鍵が使えるようになるか、拡張の鍵を使うのをやめると、あなたの投稿がここに並びます。
         </p>
       ) : (
-        <p className="feed-status">鍵の状態を確認しています…</p>
+        // 鍵の確認中は文言を出さず、失敗・0件と同じ最小高の箱に骨組みだけを置く（スライス21）
+        <div className="feed-status feed-reserve" aria-hidden="true">
+          <span className="skel skel-feed-line" style={{ width: "82%" }} />
+          <span className="skel skel-feed-line" style={{ width: "64%" }} />
+          <span className="skel skel-feed-line" style={{ width: "71%" }} />
+        </div>
       )}
     </>
   );
@@ -118,9 +123,20 @@ function KeySection({
   onChanged: () => void;
 }) {
   if (keyInfo.kind === "checking") {
+    // 確認中は文言を出さず、予約カードに骨組みだけを置く（スライス21）。
     return (
-      <div className="post-card">
-        <p className="post-note">鍵の状態を確認しています…</p>
+      <div className="post-card key-checking" aria-hidden="true">
+        <p className="post-note">
+          <span className="skel" style={{ width: "38%", height: 13 }} />
+        </p>
+        <p className="post-note">
+          <span className="skel" style={{ width: "86%", height: 13 }} />
+          <br />
+          <span className="skel" style={{ width: "64%", height: 13 }} />
+        </p>
+        <p className="post-note">
+          <span className="skel" style={{ width: "52%", height: 13 }} />
+        </p>
       </div>
     );
   }
@@ -402,12 +418,18 @@ function OwnPosts({ pubkey, reloadKey }: { pubkey: string; reloadKey: number }) 
   }, [pubkey, attempt, reloadKey]);
 
   if (state.status === "loading") {
-    return <p className="feed-status">写真を集めています…</p>;
+    return (
+      <div className="feed-status feed-reserve" aria-hidden="true">
+        <span className="skel skel-feed-line" style={{ width: "82%" }} />
+        <span className="skel skel-feed-line" style={{ width: "64%" }} />
+        <span className="skel skel-feed-line" style={{ width: "71%" }} />
+      </div>
+    );
   }
 
   if (state.status === "error") {
     return (
-      <div className="feed-status">
+      <div className="feed-status feed-reserve">
         <p>写真を読み込めませんでした。通信状態を確認して、もう一度お試しください。</p>
         <button type="button" className="feed-retry" onClick={() => setAttempt((n) => n + 1)}>
           もう一度読み込む

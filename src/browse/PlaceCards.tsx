@@ -1,7 +1,9 @@
 // トップページの場所一覧（React 島）。ブラウザ側で Nostr リレーから
 // 全場所ぶんの写真投稿をまとめて取得し、場所ごとの復元ゲージ（実投稿から算出）と
 // 協力の様子（みんなで集めた面・協力者数・最新の寄せ手）をカードで出す。
-// 読み込み中はカードの骨組み、取得失敗時は数値を出さず短い注記に倒す。
+// 読み込み中は実カードと同じ構造の骨組み（協力の行・末尾の追加導線まで含む）を
+// 出し、取得失敗時は骨組みを残したまま末尾の箱で失敗を伝える。どの状態でも
+// 全体の高さが変わらず、下の要素が動かないようにする（スライス21）。
 // 場所の一覧は「組み込み定義＋定義イベント」の統合（place-feed の
 // loadAllPlaceDataShared が同じ取得から返す）で、利用者が追加した場所も
 // カードに出る。一覧の末尾には場所の追加導線（AddPlaceForm）を置く。
@@ -55,30 +57,32 @@ export default function PlaceCards({ places }: { places: readonly Place[] }) {
       <>
         <h2 className="place-list-title">最近集まっている場所</h2>
         {places.map((place) => (
-          <div className="card" key={place.id} aria-hidden="true">
-            <div className="info">
-              <div className="name">{place.name}</div>
-              <div className="sub">{place.eraNote}</div>
-              <div className="bar" />
-              <div className="meta">
-                <span className="skel skel-meta" />
-                <span className="skel skel-meta" />
-              </div>
-            </div>
-          </div>
+          <SkeletonPlaceCard key={place.id} place={place} named />
         ))}
+        <div className="win add-place-entry" aria-hidden="true">
+          <p className="add-place-lead">
+            <span className="skel" style={{ width: "68%", height: 13 }} />
+          </p>
+          <span className="skel-button" />
+        </div>
       </>
     );
   }
 
   if (state.status === "error") {
     return (
-      <div className="feed-status place-list-error">
-        <p>場所の集まり具合を読み込めませんでした。通信状態を確認して、もう一度お試しください。</p>
-        <button type="button" className="feed-retry" onClick={() => setAttempt((n) => n + 1)}>
-          もう一度読み込む
-        </button>
-      </div>
+      <>
+        <h2 className="place-list-title">最近集まっている場所</h2>
+        {places.map((place) => (
+          <SkeletonPlaceCard key={place.id} />
+        ))}
+        <div className="win place-list-error-box">
+          <p>場所の集まり具合を読み込めませんでした。通信状態を確認して、もう一度お試しください。</p>
+          <button type="button" className="feed-retry" onClick={() => setAttempt((n) => n + 1)}>
+            もう一度読み込む
+          </button>
+        </div>
+      </>
     );
   }
 
@@ -124,6 +128,36 @@ export default function PlaceCards({ places }: { places: readonly Place[] }) {
         )}
       </div>
     </>
+  );
+}
+
+/**
+ * 実カードと同じ構造の骨組み（スライス21）。名前・時代メモ・ゲージの溝・
+ * 数値の行・協力の行まで実カードと同じ箱で作り、差し替えても高さが変わらない
+ * ようにする。named のときは定義にある名前と時代メモ（実データ）を見せ、
+ * そうでないとき（取得失敗時）は名前も棒だけにする。
+ */
+function SkeletonPlaceCard({ place, named = false }: { place?: Place; named?: boolean }) {
+  return (
+    <div className="card" aria-hidden="true">
+      <div className="info">
+        <div className="name">
+          {named && place !== undefined ? place.name : <span className="skel skel-name" />}
+        </div>
+        <div className="sub">
+          {named && place !== undefined ? place.eraNote : <span className="skel skel-sub" />}
+        </div>
+        <div className="bar" />
+        <div className="meta">
+          <span className="skel skel-meta" />
+          <span className="skel skel-meta" />
+        </div>
+        <div className="coop">
+          <span className="skel skel-coop" />
+          <span className="skel skel-coop" />
+        </div>
+      </div>
+    </div>
   );
 }
 

@@ -2,7 +2,9 @@
 // 全場所ぶんの投稿から「協力者数（distinct）と、みんなで集めた写真の総数」を
 // 実データで出す。集計は browse/gathering.ts の純粋関数、取得は場所カードと
 // 共有の loadAllPlacePostsShared を使う。0件のときも正直に 0 と出し、
-// 誘いの文を添える。取得失敗時はヒーローの邪魔をしないよう静かに出さない。
+// 誘いの文を添える。読み込み中は文言を出さず骨組みだけを置き、取得失敗時も
+// 箱を残す（.party の min-height で高さを固定し、状態が切り替わっても
+// ヒーローの高さが変わらないようにする。スライス21）。
 
 import { useEffect, useState } from "react";
 import {
@@ -41,12 +43,21 @@ export default function CoopStrip() {
     };
   }, []);
 
-  if (state.status === "error") return null;
-
-  if (state.status === "loading") {
+  if (state.status === "error" || state.status === "loading") {
+    // 読み込み中も取得失敗時も、同じ高さの箱に骨組みだけを置く
+    // （失敗を文言で伝えるのは下の場所カード側の役割）。
     return (
-      <div className="party">
-        <p>みんなの集まり具合を数えています…</p>
+      <div className="party" aria-hidden="true">
+        <div className="faces">
+          {[0, 1, 2, 3].map((i) => (
+            <span key={i} className="skel-face" />
+          ))}
+        </div>
+        <p>
+          <span className="skel" style={{ width: 148, height: 12 }} />
+          <br />
+          <span className="skel" style={{ width: 96, height: 12 }} />
+        </p>
       </div>
     );
   }
