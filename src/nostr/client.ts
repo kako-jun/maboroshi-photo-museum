@@ -3,6 +3,7 @@
 
 import type { Filter } from "nostr-tools";
 import { SimplePool } from "nostr-tools/pool";
+import { normalizeURL } from "nostr-tools/utils";
 import { RELAYS, SEARCH_RELAYS, TAG_MABOROSHI } from "./constants.ts";
 import type { NostrEvent } from "./types.ts";
 
@@ -48,7 +49,11 @@ async function queryEvents(
     maxWait: options?.maxWait ?? QUERY_MAXWAIT,
   });
   const connectionStatus = p.listConnectionStatus();
-  const statuses = relays.map((relay) => connectionStatus.get(relay));
+  // listConnectionStatus のキーは nostr-tools が内部で保持する正規化形の URL
+  // （末尾スラッシュ付き、例 wss://nos.lol/）。アプリ側の URL（末尾スラッシュなし）の
+  // まま照合すると常に undefined になり、接続できているリレーも未接続と誤判定して
+  // 常時 throw してしまう（スライス29で修正）。必ず normalizeURL で揃えてから引く。
+  const statuses = relays.map((relay) => connectionStatus.get(normalizeURL(relay)));
   if (statuses.length > 0 && statuses.every((connected) => connected !== true)) {
     throw new Error("no relay reachable");
   }
