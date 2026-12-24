@@ -30,9 +30,27 @@ export default function PlaceDetail({ place }: { place: Place }) {
   const skeletonRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (state.status === "loading" && skeletonRef.current !== null) {
-      setReservedHeight(skeletonRef.current.offsetHeight);
-    }
+    if (state.status !== "loading") return;
+    const measure = () => {
+      if (skeletonRef.current !== null) {
+        setReservedHeight(skeletonRef.current.offsetHeight);
+      }
+    };
+    measure();
+    // 骨組みには実テキスト（面のラベルなど）が含まれ、Webフォントの
+    // 読み込みが終わると折り返しが変わって高さも変わりうる。マウント直後の
+    // 実測だけだとフォント確定前の高さで固定してしまうため、フォントの
+    // 読み込み完了後にも測り直す（読み込み中のみ）。
+    let cancelled = false;
+    document.fonts?.ready.then(
+      () => {
+        if (!cancelled) measure();
+      },
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
   }, [state.status]);
 
   useEffect(() => {
