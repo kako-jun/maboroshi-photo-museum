@@ -1,5 +1,7 @@
 // トップの活動ログ（React 島）。メッセージウィンドウの体裁で、最近の投稿を
-// 「▶ ○○さんが 〈場所名〉 に写真を ○枚 寄せました」の形で新しい順に最大5件出す。
+// 「○○さんが 〈場所名〉 に写真を ○枚 寄せました」の形で新しい順に最大5件出す。
+// 行頭の ▶ と末尾の ▼ は「押すと展開する」操作部品に見えるため付けない
+// （スライス23）。
 // 導出は browse/gathering.ts の buildActivityLog、取得は場所カードと共有の
 // loadAllPlaceDataShared を使う（場所名は統合した場所一覧から引くため、
 // 定義イベントで追加された場所の投稿もログに出る）。投稿が無いときは
@@ -36,7 +38,7 @@ export default function ActivityLog() {
   }, []);
 
   if (state.status === "error" || state.status === "loading") {
-    // 読み込み中も取得失敗時も、最大表示（5行＋▼）と同じ高さの窓に
+    // 読み込み中も取得失敗時も、最大表示（5行）と同じ高さの窓に
     // 骨組みの行だけを置く（失敗を文言で伝えるのは場所カード側の役割）。
     return (
       <section className="win activity" aria-label="最近の活動">
@@ -46,9 +48,6 @@ export default function ActivityLog() {
               <span className="skel" style={{ width: `${width}%`, height: 13 }} />
             </div>
           ))}
-          <div className="more">
-            <span className="skel" style={{ width: 14, height: 10 }} />
-          </div>
         </div>
       </section>
     );
@@ -68,11 +67,6 @@ export default function ActivityLog() {
               {` に写真を ${entry.photoCount}枚 寄せました`}
             </div>
           ))}
-        {state.status === "ready" && state.entries.length > 0 && (
-          <div className="more" aria-hidden="true">
-            ▼
-          </div>
-        )}
       </div>
     </section>
   );
