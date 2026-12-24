@@ -99,6 +99,21 @@ describe("parsePlaceDefinitionEvent", () => {
     expect(place?.location).toBeUndefined();
   });
 
+  it("編集イベント（place-edit あり）は定義として解釈しない", () => {
+    // 編集イベントは place-name も持つため、place-edit の有無で区別する
+    const place = parsePlaceDefinitionEvent(
+      event({
+        id: "e".repeat(64),
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place-edit", DEF_ID],
+          ["place-name", "山田商店（新）"],
+        ],
+      }),
+    );
+    expect(place).toBeNull();
+  });
+
   it("定義イベントでないものは null を返す", () => {
     // kind が違う
     expect(parsePlaceDefinitionEvent(definitionEvent({ kind: 0 }))).toBeNull();
@@ -164,6 +179,49 @@ describe("mergePlaceDefinitions", () => {
   it("定義イベントでないイベントは無視する", () => {
     const merged = mergePlaceDefinitions([event({ id: "x".repeat(64) })]);
     expect(merged.map((place) => place.id)).toEqual(PLACES.map((place) => place.id));
+  });
+
+  it("編集イベントは新しい場所として足さず、対象の場所へ最新の編集を上書きする", () => {
+    const edit = event({
+      id: "e".repeat(64),
+      created_at: 300,
+      tags: [
+        ["t", "maboroshi-photo-museum"],
+        ["place-edit", DEF_ID],
+        ["place-name", "山田商店（新）"],
+        ["place-location", "35.5,136.5"],
+      ],
+    });
+    const merged = mergePlaceDefinitions([definitionEvent(), edit]);
+    // 編集イベント自体は場所として増えない
+    expect(merged.map((place) => place.id)).not.toContain("e".repeat(64));
+    const place = merged.find((candidate) => candidate.id === DEF_ID);
+    // 名前は編集後、時代メモは編集に無いので空、ピンは編集のもの
+    expect(place?.name).toBe("山田商店（新）");
+    expect(place?.eraNote).toBe("");
+    expect(place?.location).toEqual({ lat: 35.5, lng: 136.5 });
+  });
+
+  it("ピンの無い編集が最新の場合は、定義イベントのピンは復活しない", () => {
+    const withPin = definitionEvent({
+      tags: [
+        ["t", "maboroshi-photo-museum"],
+        ["place-name", "旧・山田商店"],
+        ["place-location", "36.5713,136.6547"],
+      ],
+    });
+    const removePin = event({
+      id: "e".repeat(64),
+      created_at: 300,
+      tags: [
+        ["t", "maboroshi-photo-museum"],
+        ["place-edit", DEF_ID],
+        ["place-name", "旧・山田商店"],
+      ],
+    });
+    const merged = mergePlaceDefinitions([withPin, removePin]);
+    const place = merged.find((candidate) => candidate.id === DEF_ID);
+    expect(place?.location).toBeUndefined();
   });
 });
 

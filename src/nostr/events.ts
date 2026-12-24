@@ -1,7 +1,7 @@
 // イベントテンプレート構築の純粋関数。署名・送信はしない（keys / client の責務）。
 
 import { isValidPhotoDate } from "./photo-date.ts";
-import { PLACE_ERA_TAG, PLACE_NAME_TAG } from "./place-definition.ts";
+import { PLACE_EDIT_TAG, PLACE_ERA_TAG, PLACE_NAME_TAG } from "./place-definition.ts";
 import { formatPlaceLocationValue, isValidPlaceLocation } from "./place-location.ts";
 import { buildAutoTags } from "./tags.ts";
 import type { EventTemplate } from "./types.ts";
@@ -165,6 +165,74 @@ export function buildPlaceDefinitionTemplate(input: {
   }
 
   const tags: string[][] = [...buildAutoTags(), [PLACE_NAME_TAG, name]];
+  const eraNote = (input.eraNote ?? "").trim();
+  if (eraNote !== "") {
+    tags.push([PLACE_ERA_TAG, eraNote]);
+  }
+  if (
+    input.placeLocation != null &&
+    isValidPlaceLocation(input.placeLocation.lat, input.placeLocation.lng)
+  ) {
+    tags.push([
+      "place-location",
+      formatPlaceLocationValue(input.placeLocation.lat, input.placeLocation.lng),
+    ]);
+  }
+
+  return {
+    kind: 1,
+    created_at: input.createdAt ?? nowSec(),
+    tags,
+    content: "",
+  };
+}
+
+/**
+ * 場所の編集イベント（kind:1）のテンプレートを構築する（スライス35）。
+ *
+ * 場所の定義イベントは不変なので、名前・時代メモ・ピンの直しは
+ * 編集イベントとして別に残し、読み取り側が元の定義へ最新の編集を
+ * 上書き適用する（解釈と適用は browse/place-edits.ts、規約の正本は
+ * docs/architecture.md の「場所の編集イベント」）。
+ * タグの並び:
+ *   1. 自動付与タグ（buildAutoTags: t / client）
+ *   2. ["place-edit", "<場所ID>"]（必須。編集対象を指す目印）
+ *   3. ["place-name", "<場所名>"]（必須。定義イベントと区別は place-edit の有無）
+ *   4. ["place-era", "<時代メモ>"]（時代メモがある場合だけ）
+ *   5. ["place-location", "<緯度>,<経度>"]（ピンを置く場合だけ）
+ * content は空（編集内容は全てタグに載せる）。
+ *
+ * 編集はスナップショット形式: 編集時点の名前・時代メモ・ピンの全体を
+ * 載せる。place-era が無ければ時代メモは空に、place-location が
+ * 無ければピンは外れたものとして読み取り側が解釈する。
+ * 編集は誰でもできる（追加した本人だけに限らない。みんなで直し合う
+ * 前提で、最新の編集が勝つ。kako の訂正、2026-12-24）。
+ *
+ * - 場所 ID が空なら throw（編集対象の無い編集は作らない）。
+ * - 名前が空なら throw（定義イベントと同じ）。
+ * - placeLocation は検証を通った座標のときだけタグに載せる（定義イベントと同じ流儀）。
+ */
+export function buildPlaceEditTemplate(input: {
+  placeId: string;
+  name: string;
+  eraNote?: string;
+  placeLocation?: { lat: number; lng: number } | null;
+  createdAt?: number;
+}): EventTemplate {
+  const placeId = input.placeId.trim();
+  if (placeId === "") {
+    throw new Error("編集する場所が選ばれていません");
+  }
+  const name = input.name.trim();
+  if (name === "") {
+    throw new Error("場所の名前が入力されていません");
+  }
+
+  const tags: string[][] = [
+    ...buildAutoTags(),
+    [PLACE_EDIT_TAG, placeId],
+    [PLACE_NAME_TAG, name],
+  ];
   const eraNote = (input.eraNote ?? "").trim();
   if (eraNote !== "") {
     tags.push([PLACE_ERA_TAG, eraNote]);

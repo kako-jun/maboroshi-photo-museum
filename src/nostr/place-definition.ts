@@ -16,3 +16,15 @@ export const PLACE_NAME_TAG = "place-name";
 
 /** 時代メモのタグ名（任意）。 */
 export const PLACE_ERA_TAG = "place-era";
+
+/**
+ * 編集対象の場所 ID のタグ名（スライス35、Issue #89）。
+ *
+ * 場所の編集は、定義イベントを書き換えるのではなく、編集イベント
+ * （kind 1＋アプリタグ＋このタグ）として残す。このタグを持つイベントは
+ * 定義イベントではなく編集イベントとして解釈する（解釈は
+ * browse/place-edits.ts、構築は nostr/events.ts の
+ * buildPlaceEditTemplate）。編集は誰でもでき（追加した本人だけに
+ * 限らない。みんなで直し合うウィキ的な前提）、最新の編集が勝つ。
+ */
+export const PLACE_EDIT_TAG = "place-edit";

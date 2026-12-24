@@ -4,11 +4,11 @@
 // 絞り込みは取得後にクライアント側で行う（タグ付き投稿をまとめて取り、
 // parsePhotoPlaceId で場所が一致するものだけを残す）。
 
-import { findPlace, type Place, type PlaceLocation } from "../data/places.ts";
+import { type Place, type PlaceLocation } from "../data/places.ts";
 import { fetchTaggedEvents } from "../nostr/client.ts";
 import type { NostrEvent } from "../nostr/types.ts";
 import { parsePhotoPlaceId, parsePhotoPost, type PhotoPost } from "./parse.ts";
-import { findPlaceDefinition, mergePlaceDefinitions } from "./place-definitions.ts";
+import { mergePlaceDefinitions } from "./place-definitions.ts";
 import { derivePlaceLocations } from "./place-location.ts";
 import { applyAuthorNames, loadAuthorNames, withAuthorNames } from "./profiles.ts";
 
@@ -16,9 +16,10 @@ import { applyAuthorNames, loadAuthorNames, withAuthorNames } from "./profiles.t
 export interface PlacePosts {
   posts: PhotoPost[];
   /**
-   * 場所のピン（組み込み定義の座標 ＞ 定義イベントのピン ＞ 同じ取得の
-   * 投稿から導出された座標の優先順位で解決）。どれも無ければ
-   * undefined（ピンは立たない）。
+   * 場所のピン（組み込み定義の座標 ＞ 編集イベントのピン ＞ 定義イベント
+   * のピン ＞ 同じ取得の投稿から導出された座標の優先順位で解決。
+   * 編集と導出の関係は docs/architecture.md の「場所のピン」）。
+   * どれも無ければ undefined（ピンは立たない）。
    */
   location?: PlaceLocation;
 }
@@ -55,13 +56,15 @@ function collectPlacePosts(events: readonly NostrEvent[]): Map<string, PlacePost
 export async function loadPlacePosts(placeId: string, limit = 200): Promise<PlacePosts> {
   const events = await fetchTaggedEvents(limit);
   const entry = collectPlacePosts(events).get(placeId) ?? { posts: [] };
-  // ピンは同じ取得のイベントから解決する（追加の取得はしない）。優先順位は
-  // 「組み込み定義 ＞ 定義イベントのピン ＞ 投稿で最も古い採用」
-  // （docs/architecture.md の「場所のピン」）。
-  const location =
-    findPlace(placeId)?.location ??
-    findPlaceDefinition(events, placeId)?.location ??
-    derivePlaceLocations(events).get(placeId);
+  // ピンは同じ取得のイベントから解決する（追加の取得はしない）。実効の
+  // 定義（組み込み／定義イベント＋最新の編集の上書き）は統合一覧から
+  // 引き、その location を最優先に、無ければ投稿からの導出を使う。
+  // 優先順位は「組み込み定義 ＞ 編集イベントのピン ＞ 定義イベントの
+  // ピン ＞ 投稿で最も古い採用」（docs/architecture.md の「場所のピン」）。
+  const place = mergePlaceDefinitions(events).find(
+    (candidate) => candidate.id === placeId,
+  );
+  const location = place?.location ?? derivePlaceLocations(events).get(placeId);
   return { posts: await withAuthorNames(entry.posts), location };
 }
 

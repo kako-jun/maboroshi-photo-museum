@@ -3,6 +3,7 @@ import {
   buildNip98AuthEvent,
   buildPhotoPostTemplate,
   buildPlaceDefinitionTemplate,
+  buildPlaceEditTemplate,
   buildProfileTemplate,
 } from "./events.ts";
 
@@ -206,6 +207,67 @@ describe("buildPlaceDefinitionTemplate", () => {
 
   it("名前が空なら throw する", () => {
     expect(() => buildPlaceDefinitionTemplate({ name: "  " })).toThrow(
+      "場所の名前が入力されていません",
+    );
+  });
+});
+
+describe("buildPlaceEditTemplate", () => {
+  const PLACE_ID = "d".repeat(64);
+
+  it("自動付与タグ＋place-edit＋place-name＋place-era＋place-location の順でタグを並べる", () => {
+    const ev = buildPlaceEditTemplate({
+      placeId: PLACE_ID,
+      name: "山田商店（新）",
+      eraNote: "2001年閉店",
+      placeLocation: { lat: 35.5, lng: 136.5 },
+      createdAt: 1700000000,
+    });
+    expect(ev.kind).toBe(1);
+    expect(ev.created_at).toBe(1700000000);
+    expect(ev.tags).toEqual([
+      ["t", "maboroshi-photo-museum"],
+      ["client", "maboroshi-photo-museum"],
+      ["place-edit", PLACE_ID],
+      ["place-name", "山田商店（新）"],
+      ["place-era", "2001年閉店"],
+      ["place-location", "35.5,136.5"],
+    ]);
+    expect(ev.content).toBe("");
+  });
+
+  it("時代メモが無ければ place-era を付けず、ピンが無ければ place-location を付けない（ピンを外す編集）", () => {
+    const ev = buildPlaceEditTemplate({
+      placeId: PLACE_ID,
+      name: "山田商店（新）",
+      createdAt: 1700000000,
+    });
+    expect(ev.tags).toEqual([
+      ["t", "maboroshi-photo-museum"],
+      ["client", "maboroshi-photo-museum"],
+      ["place-edit", PLACE_ID],
+      ["place-name", "山田商店（新）"],
+    ]);
+  });
+
+  it("ピンは検証を通った場合だけ載せる", () => {
+    const ev = buildPlaceEditTemplate({
+      placeId: PLACE_ID,
+      name: "山田商店（新）",
+      placeLocation: { lat: 123, lng: 136.5 },
+      createdAt: 1700000000,
+    });
+    expect(ev.tags.some((tag) => tag[0] === "place-location")).toBe(false);
+  });
+
+  it("場所 ID が空なら throw する", () => {
+    expect(() => buildPlaceEditTemplate({ placeId: "  ", name: "山田商店（新）" })).toThrow(
+      "編集する場所が選ばれていません",
+    );
+  });
+
+  it("名前が空なら throw する", () => {
+    expect(() => buildPlaceEditTemplate({ placeId: PLACE_ID, name: "  " })).toThrow(
       "場所の名前が入力されていません",
     );
   });
