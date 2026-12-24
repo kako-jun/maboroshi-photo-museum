@@ -896,7 +896,12 @@ describe("PostComposer", () => {
       selectPool();
       expect(await screen.findByText("場所のピン（任意）")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "ピッカーでピンを置く" }));
-      fireEvent.click(screen.getByRole("button", { name: "ピンを外す" }));
+      // 「ピンを外す」は脇の操作なので、大きな副ボタンではなく小さな
+      // テキストリンク風ボタンで出す（スライス31）
+      const removeButton = screen.getByRole("button", { name: "ピンを外す" });
+      expect(removeButton).toHaveClass("post-text-button");
+      expect(removeButton).not.toHaveClass("post-secondary");
+      fireEvent.click(removeButton);
       expect(screen.getByText("ピッカー: ピンなし")).toBeInTheDocument();
       addPhoto();
       const published = await submitAndGetPublished();
