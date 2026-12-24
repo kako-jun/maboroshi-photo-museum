@@ -101,6 +101,21 @@ describe("PlaceDetail", () => {
     expect(screen.getByLabelText("南面：まだ集まっていません")).toBeInTheDocument();
   });
 
+  it("協力者数と最新の寄せ手を出す（0件なら写真を募集中）", async () => {
+    loadPlacePostsMock.mockResolvedValue({ posts: [POST], metas: [meta("id-1", "north")] });
+    const { container, unmount } = render(<PlaceDetail place={DEFINITION} />);
+    expect(
+      await screen.findByText(/01234567…cdefさんが写真を寄せました/),
+    ).toBeInTheDocument();
+    // 「1人」は <b> で強調されるため、協力の行の textContent で確認する
+    expect(container.querySelector(".place-coop")?.textContent).toContain("1人が協力中");
+    unmount();
+
+    loadPlacePostsMock.mockResolvedValue({ posts: [], metas: [] });
+    render(<PlaceDetail place={DEFINITION} />);
+    expect(await screen.findByText("写真を募集中")).toBeInTheDocument();
+  });
+
   it("face の無い投稿は写真として出るがゲージには数えない", async () => {
     loadPlacePostsMock.mockResolvedValue({ posts: [POST], metas: [meta("id-1", "")] });
     render(<PlaceDetail place={DEFINITION} />);

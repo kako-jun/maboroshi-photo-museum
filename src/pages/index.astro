@@ -1,5 +1,7 @@
 ---
 import "../styles/global.css";
+import ActivityLog from "../browse/ActivityLog.tsx";
+import CoopStrip from "../browse/CoopStrip.tsx";
 import PhotoFeed from "../browse/PhotoFeed.tsx";
 import PlaceCards from "../browse/PlaceCards.tsx";
 import { PLACES } from "../data/places.ts";
@@ -20,6 +22,12 @@ import { PLACES } from "../data/places.ts";
       content="もう行けない場所の写真を集め、Nostrに残し、生成AIで蘇らせる写真共有SNS。懐かしむのではなく、蘇らせる。"
     />
     <link rel="icon" type="image/webp" href="/assets/top-shashinkan.webp" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700;900&display=swap"
+      rel="stylesheet"
+    />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://maboroshi-photo-museum.llll-ll.com/" />
     <meta
@@ -36,33 +44,30 @@ import { PLACES } from "../data/places.ts";
     />
   </head>
   <body>
-    <header class="hero">
+    <header class="hero win">
       <img src="/assets/top-shashinkan.webp" alt="架空の施設「まぼろし写真館」の建物（生成画像）" />
-      <div class="veil"></div>
-      <div class="plate">まぼろし写真館</div>
-      <div class="vertical">懐かしむのではなく蘇らせる</div>
-      <div class="mission">
-        <div class="rule"></div>
-        <h1>もう行けない場所の写真を集め、<br />生成AIで蘇らせる。</h1>
-        <div class="rule"></div>
-        <p>閉店した店、取り壊された建物、なくなった駅――<br />みんなの写真が集まると、その場所がよみがえります。</p>
-      </div>
+      <h1>まぼろし写真館</h1>
+      <p class="purpose-lead">もう行けない場所の写真を集め、生成AIで蘇らせる。</p>
+      <p class="purpose-sub">閉店した店、取り壊された建物、なくなった駅――みんなの写真が集まると、その場所がよみがえります。</p>
+      <CoopStrip client:load />
     </header>
 
     <div class="actions">
       <a class="btn btn-map" href="/map/">
-        <svg width="20" height="27" viewBox="0 0 20 27" fill="none" aria-hidden="true"><path d="M10 25C10 25 2 15.6 2 9.5C2 5.1 5.6 1.5 10 1.5C14.4 1.5 18 5.1 18 9.5C18 15.6 10 25 10 25Z" stroke="#faf6eb" stroke-width="2.4"/><circle cx="10" cy="9.5" r="3.2" fill="#faf6eb"/></svg>
+        <svg width="20" height="27" viewBox="0 0 20 27" fill="none" aria-hidden="true"><path d="M10 25C10 25 2 15.6 2 9.5C2 5.1 5.6 1.5 10 1.5C14.4 1.5 18 5.1 18 9.5C18 15.6 10 25 10 25Z" stroke="#ffffff" stroke-width="2.4"/><circle cx="10" cy="9.5" r="3.2" fill="#ffffff"/></svg>
         地図から探す
       </a>
       <a class="btn btn-post" href="/post/">
-        <svg width="30" height="22" viewBox="0 0 30 22" fill="none" aria-hidden="true"><rect x="1.5" y="5" width="27" height="15.5" rx="3.5" stroke="#faf6eb" stroke-width="2.4"/><path d="M10 5L12.2 1.5H17.8L20 5" stroke="#faf6eb" stroke-width="2.4" stroke-linejoin="round"/><circle cx="15" cy="12.8" r="4.4" stroke="#faf6eb" stroke-width="2.4"/></svg>
+        <svg width="30" height="22" viewBox="0 0 30 22" fill="none" aria-hidden="true"><rect x="1.5" y="5" width="27" height="15.5" rx="3.5" stroke="#3a2703" stroke-width="2.4"/><path d="M10 5L12.2 1.5H17.8L20 5" stroke="#3a2703" stroke-width="2.4" stroke-linejoin="round"/><circle cx="15" cy="12.8" r="4.4" stroke="#3a2703" stroke-width="2.4"/></svg>
         写真を投稿する
       </a>
     </div>
 
     <PlaceCards client:load places={PLACES} />
 
-    <h2>集まっている写真</h2>
+    <ActivityLog client:load places={PLACES} />
+
+    <h2 class="section-title">集まっている写真</h2>
 
     <PhotoFeed client:load />
 
@@ -94,90 +99,41 @@ import { PLACES } from "../data/places.ts";
 </html>
 
 <style>
-  /* 主画（帯）＋目的タイトルカード */
+  /* ヒーロー（ウィンドウの中に主画＋館名＋目的＋協力ストリップ）。
+     ウィンドウの体裁は global.css の .win、協力ストリップは .party。 */
   .hero {
-    position: relative;
-    height: 52vw;
-    max-height: 280px;
-    min-height: 230px;
-    overflow: hidden;
-    background: #241c10;
+    margin: 16px 16px 4px;
+    padding: 14px;
   }
   .hero img {
     width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: center 18%;
     display: block;
+    border: 2px solid rgba(255, 255, 255, 0.35);
+    border-radius: 8px;
   }
-  .hero .veil {
-    position: absolute;
-    inset: auto 0 0 0;
-    top: 18%;
-    background: rgba(20, 16, 10, 0.45);
+  .hero h1 {
+    font-weight: 900;
+    font-size: 30px;
+    letter-spacing: 0.02em;
+    margin: 12px 0 8px;
+    text-shadow: 2px 2px 0 #000;
   }
-  .plate {
-    position: absolute;
-    top: 14px;
-    left: 50%;
-    transform: translateX(-50%);
-    font-family: var(--serif);
+  .purpose-lead {
+    font-size: 15.5px;
     font-weight: 700;
-    font-size: 19px;
-    letter-spacing: 0.14em;
-    color: #f0e8d0;
-    background: rgba(30, 24, 16, 0.82);
-    border: 1.5px solid #e8dcbe;
-    border-radius: 6px;
-    padding: 7px 18px;
-    white-space: nowrap;
+    line-height: 1.8;
+    margin: 0;
   }
-  .vertical {
-    position: absolute;
-    top: 52px;
-    right: 10px;
-    writing-mode: vertical-rl;
-    font-family: var(--serif);
-    font-size: 11px;
-    letter-spacing: 0.18em;
-    color: #f5eedc;
-    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  .purpose-sub {
+    font-size: 13.5px;
+    line-height: 1.8;
+    color: #e6eaff;
+    margin: 6px 0 0;
   }
-  .mission {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 22%;
-    text-align: center;
-    color: #faf6eb;
-    padding: 0 26px;
-  }
-  .mission .rule {
-    width: 44%;
-    height: 1.5px;
-    background: #e8dcbe;
-    margin: 0 auto;
-  }
-  .mission h1 {
-    font-family: var(--serif);
-    font-weight: 700;
-    font-size: clamp(19px, 5.6vw, 30px);
-    line-height: 1.5;
-    letter-spacing: 0.04em;
-    margin: 12px 0;
-    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
-  }
-  .mission p {
-    font-family: var(--serif);
-    font-size: clamp(11px, 3.4vw, 13px);
-    line-height: 1.7;
-    color: #eee8d7;
-    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
-    margin-top: 12px;
-  }
-  /* 入口ボタン */
+  /* 入口ボタン（地図＝副ボタン、投稿＝金の主要CTA） */
   .actions {
     display: flex;
+    gap: 12px;
     padding: 18px 16px 4px;
   }
   .btn {
@@ -187,11 +143,11 @@ import { PLACES } from "../data/places.ts";
     justify-content: center;
     gap: 10px;
     height: 52px;
-    border-radius: 10px;
-    font-family: var(--serif);
-    font-weight: 700;
-    font-size: 16.5px;
-    color: #faf6eb;
+    border: 3px solid #fff;
+    border-radius: 12px;
+    box-shadow: 0 0 0 3px #05081c;
+    font-weight: 900;
+    font-size: 16px;
     text-decoration: none;
   }
   .btn svg {
@@ -199,64 +155,18 @@ import { PLACES } from "../data/places.ts";
     display: block;
   }
   .btn-map {
-    background: var(--teal);
+    background: linear-gradient(180deg, var(--win2), var(--win));
+    color: #fff;
   }
   .btn-post {
-    background: var(--vermillion);
-    margin-left: 14px;
-  }
-  /* セクション見出し（「集まっている写真」用。場所一覧の見出しは島側の
-     .place-list-title が global.css にある） */
-  h2 {
-    font-family: var(--serif);
-    font-size: 19px;
-    color: #4a3624;
-    margin: 22px 16px 10px;
+    background: linear-gradient(180deg, #ffe97a, var(--gold) 60%, var(--gold2));
+    color: var(--gold-ink);
   }
   .note {
     margin: 18px 16px 0;
     font-size: 12.5px;
-    color: var(--ink-soft);
+    color: var(--sub);
     line-height: 1.7;
   }
-  /* 下部タブ */
-  nav {
-    position: fixed;
-    left: 50%;
-    transform: translateX(-50%);
-    bottom: 0;
-    width: 100%;
-    max-width: 560px;
-    height: 64px;
-    background: var(--card);
-    border-top: 1.5px solid var(--line);
-    display: flex;
-  }
-  nav a {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    font-family: var(--serif);
-    font-size: 12.5px;
-    color: #8c806c;
-    text-decoration: none;
-  }
-  nav a.active {
-    color: #4a3624;
-    font-weight: 700;
-  }
-  /* アイコンは固定寸法の箱にセンタリングし、5タブのラベル基線を揃える */
-  nav .icon {
-    width: 24px;
-    height: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  nav svg {
-    display: block;
-  }
+  /* セクション見出しと下部タブは global.css の .section-title / nav を使う */
 </style>
