@@ -198,8 +198,11 @@ describe("MyPage", () => {
     loadOwnPostsMock
       .mockRejectedValueOnce(new Error("no relay reachable"))
       .mockResolvedValue([POST]);
-    render(<MyPage />);
+    const { container } = render(<MyPage />);
     const button = await screen.findByRole("button", { name: "もう一度読み込む" });
+    // 失敗は確定した状態なので予約（.feed-reserve）は付けず、失敗文＋
+    // ボタンなりの高さにする（スライス28）
+    expect(container.querySelector(".feed-reserve")).toBeNull();
     fireEvent.click(button);
     const img = await screen.findByRole("img");
     expect(img).toHaveAttribute("src", "https://example.com/shop.jpg");

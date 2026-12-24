@@ -80,5 +80,8 @@ describe("DynamicPlacePage", () => {
     expect(screen.getByRole("button", { name: "もう一度読み込む" })).toBeInTheDocument();
     // 骨組みは残らない（スライス25）
     expect(container.querySelectorAll(".skel")).toHaveLength(0);
+    // 失敗は確定した状態なので予約箱（.place-page-reserve）は付けず、
+    // 失敗文＋ボタンなりの高さにする（スライス28）
+    expect(container.querySelector(".place-page-reserve")).toBeNull();
   });
 });

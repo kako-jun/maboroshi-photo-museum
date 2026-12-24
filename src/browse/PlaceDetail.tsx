@@ -4,13 +4,13 @@
 // （面の充足で測る仕様は 2026-12-24 に全廃）。
 // 読み込み中／0件／取得失敗の3状態は PhotoFeed と同じ流儀。
 // 読み込み中は文言を出さず、実表示と同じ構造の骨組み（集まり具合＋写真領域の
-// 予約箱）を出す。取得に失敗したら骨組みはやめ、骨組み一式と同じ高さを
-// 確保した箱の中で失敗を伝える（骨組みのままだと「まだ読み込み中」に
-// 見えるため。スライス25）。状態が切り替わっても高さが変わらないように
-// する（スライス21）。
+// 予約箱）を出す。取得に失敗したら骨組みはやめ、失敗表示に切り替える
+// （骨組みのままだと「まだ読み込み中」に見えるため。スライス25）。
+// 高さの確保は読み込み中だけのもので、状態が確定したら（取得失敗・0件）
+// 箱は中身なりの高さに縮む（スライス28）。
 // 写真は元の色のまま出す（灰色化しない）。意匠は global.css の .place-* / .feed-* を使う。
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Place } from "../data/places.ts";
 import { summarizePlaceGathering } from "./gathering.ts";
 import { loadPlacePosts, type PlacePosts } from "./place-feed.ts";
@@ -24,35 +24,6 @@ type PlaceState =
 export default function PlaceDetail({ place }: { place: Place }) {
   const [state, setState] = useState<PlaceState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
-  // 失敗表示の箱に確保する高さ。読み込み中の骨組み一式の実高さを測っておき、
-  // 失敗に切り替わっても下が動かないようにする（スライス25）。骨組みは
-  // 折り返しで高さが変わりうるため、固定値でなく実測を使う。
-  const [reservedHeight, setReservedHeight] = useState<number | null>(null);
-  const skeletonRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (state.status !== "loading") return;
-    const measure = () => {
-      if (skeletonRef.current !== null) {
-        setReservedHeight(skeletonRef.current.offsetHeight);
-      }
-    };
-    measure();
-    // 骨組みには実テキスト（場所の名前など）が含まれ、Webフォントの
-    // 読み込みが終わると折り返しが変わって高さも変わりうる。マウント直後の
-    // 実測だけだとフォント確定前の高さで固定してしまうため、フォントの
-    // 読み込み完了後にも測り直す（読み込み中のみ）。
-    let cancelled = false;
-    document.fonts?.ready.then(
-      () => {
-        if (!cancelled) measure();
-      },
-      () => {},
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [state.status]);
 
   useEffect(() => {
     let cancelled = false;
@@ -71,7 +42,7 @@ export default function PlaceDetail({ place }: { place: Place }) {
 
   if (state.status === "loading") {
     return (
-      <div ref={skeletonRef}>
+      <div>
         <PlaceDetailSkeleton place={place} />
         <div className="feed-status feed-reserve" aria-hidden="true">
           <span className="skel skel-feed-line" style={{ width: "82%" }} />
@@ -83,13 +54,10 @@ export default function PlaceDetail({ place }: { place: Place }) {
   }
 
   if (state.status === "error") {
-    // 取得に失敗したら骨組みはやめ、骨組み一式と同じ高さの箱で失敗を
-    // 伝える（スライス25）。
+    // 取得に失敗したら骨組みはやめ、失敗表示に切り替える（スライス25）。
+    // 高さは確保せず、失敗文＋再試行ボタンなりの高さにする（スライス28）。
     return (
-      <div
-        className="feed-status place-detail-error"
-        style={reservedHeight !== null ? { minHeight: reservedHeight } : undefined}
-      >
+      <div className="feed-status place-detail-error">
         <p>写真を読み込めませんでした。通信状態を確認して、もう一度お試しください。</p>
         <button type="button" className="feed-retry" onClick={() => setAttempt((n) => n + 1)}>
           もう一度読み込む
@@ -136,7 +104,7 @@ export default function PlaceDetail({ place }: { place: Place }) {
       <h2 className="place-section-title">この場所の写真</h2>
 
       {posts.length === 0 ? (
-        <p className="feed-status feed-reserve">
+        <p className="feed-status">
           この場所の写真はまだ集まっていません。残っている写真をお持ちの方は、最初の一枚をお待ちしています。
         </p>
       ) : (

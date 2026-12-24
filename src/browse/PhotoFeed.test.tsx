@@ -35,7 +35,7 @@ describe("PhotoFeed", () => {
     const { container } = render(<PhotoFeed />);
     // 一瞬出て消える読み込み文言は出さない
     expect(screen.queryByText(/集めています/)).not.toBeInTheDocument();
-    // 0件・失敗と同じ最小高の予約箱（.feed-reserve）に骨組みが入る
+    // 読み込み中の予約箱（.feed-reserve）に骨組みが入る
     const reserve = container.querySelector(".feed-reserve");
     expect(reserve).not.toBeNull();
     expect(reserve?.querySelector(".skel")).not.toBeNull();
@@ -43,8 +43,11 @@ describe("PhotoFeed", () => {
 
   it("0件なら「まだ集まっていない」旨と投稿への誘導を出す", async () => {
     loadFeedPostsMock.mockResolvedValue([]);
-    render(<PhotoFeed />);
+    const { container } = render(<PhotoFeed />);
     expect(await screen.findByText(/まだ写真が集まっていません/)).toBeInTheDocument();
+    // 0件は確定した状態なので予約（.feed-reserve）は付けず、文なりの
+    // 高さにする（スライス28）
+    expect(container.querySelector(".feed-reserve")).toBeNull();
   });
 
   it("取得失敗なら失敗表示と再読み込みボタンを出す", async () => {
@@ -52,9 +55,9 @@ describe("PhotoFeed", () => {
     const { container } = render(<PhotoFeed />);
     expect(await screen.findByText(/写真を読み込めませんでした/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "もう一度読み込む" })).toBeInTheDocument();
-    // 失敗表示も予約箱（.feed-reserve）の中で完結し、高さが変わらない。
-    // 骨組みは残らない（スライス25）
-    expect(container.querySelector(".feed-reserve")).not.toBeNull();
+    // 失敗は確定した状態なので予約（.feed-reserve）は付けず、失敗文＋
+    // ボタンなりの高さにする（スライス28）。骨組みは残らない（スライス25）
+    expect(container.querySelector(".feed-reserve")).toBeNull();
     expect(container.querySelectorAll(".skel")).toHaveLength(0);
   });
 

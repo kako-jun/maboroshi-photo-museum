@@ -6,8 +6,9 @@
 // 組み込みの ID が指定された場合も、定義（places.ts）からそのまま描く。
 // 定義が引けた後の実データ欄は、静的ページと同じ PlaceDetail 島を使う。
 // 読み込み中は文言を出さず、見出し・投稿ボタン・集まり具合・写真領域の骨組みを
-// 予約箱（.place-page-reserve）に置き、取得失敗時も同じ高さの箱の中で
-// 失敗を伝える（スライス21）。
+// 予約箱（.place-page-reserve）に置く（スライス21）。予約は読み込み中
+// だけのもので、取得失敗時は付けず、失敗表示は中身なりの高さにする
+// （スライス28）。
 // 意匠は global.css の .place-head / .post-cta / .feed-* を使う。
 
 import { useEffect, useState } from "react";
@@ -84,7 +85,7 @@ export default function DynamicPlacePage() {
 
   if (state.status === "error") {
     return (
-      <div className="place-page-reserve">
+      <div>
         <div className="feed-status">
           <p>場所を読み込めませんでした。通信状態を確認して、もう一度お試しください。</p>
           <button type="button" className="feed-retry" onClick={() => setAttempt((n) => n + 1)}>

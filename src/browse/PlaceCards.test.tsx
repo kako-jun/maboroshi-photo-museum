@@ -124,7 +124,11 @@ describe("PlaceCards", () => {
     // 失敗時は骨組みのカードを残さず、失敗表示の箱に切り替える（スライス25）
     expect(container.querySelectorAll(".card")).toHaveLength(0);
     expect(container.querySelectorAll(".skel")).toHaveLength(0);
-    expect(container.querySelector(".place-list-error-box")).not.toBeNull();
+    const errorBox = container.querySelector<HTMLElement>(".place-list-error-box");
+    expect(errorBox).not.toBeNull();
+    // 失敗は確定した状態なので高さは確保せず（min-height を付けない）、
+    // 失敗文＋ボタンなりの高さにする（スライス28）
+    expect(errorBox?.style.minHeight).toBe("");
     const button = screen.getByRole("button", { name: "もう一度読み込む" });
     fireEvent.click(button);
     expect(await screen.findAllByText(/みんなで集めた/)).toHaveLength(PLACES.length);
