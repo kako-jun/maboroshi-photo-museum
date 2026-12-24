@@ -37,7 +37,7 @@ describe("loadPlacePosts", () => {
     fetchProfileEventsMock.mockResolvedValue([]);
   });
 
-  it("place タグが一致する写真投稿だけを posts / metas の組で返す", async () => {
+  it("place タグが一致する写真投稿だけを返す（face タグが付いていても読まない）", async () => {
     fetchTaggedEventsMock.mockResolvedValue([
       event({
         id: "hit",
@@ -57,12 +57,11 @@ describe("loadPlacePosts", () => {
       }),
       event({ id: "no-place", tags: [["t", "maboroshi-photo-museum"]] }),
     ]);
-    const { posts, metas } = await loadPlacePosts("daiei-kanazawa");
+    const { posts } = await loadPlacePosts("daiei-kanazawa");
     expect(posts.map((p) => p.id)).toEqual(["hit"]);
-    expect(metas).toEqual([{ id: "hit", placeId: "daiei-kanazawa", facetId: "north" }]);
   });
 
-  it("face タグの無い投稿も写真として数える（metas の facetId は空文字）", async () => {
+  it("face タグの無い投稿も写真として数える", async () => {
     fetchTaggedEventsMock.mockResolvedValue([
       event({
         id: "no-face",
@@ -72,12 +71,11 @@ describe("loadPlacePosts", () => {
         ],
       }),
     ]);
-    const { posts, metas } = await loadPlacePosts("daiei-kanazawa");
+    const { posts } = await loadPlacePosts("daiei-kanazawa");
     expect(posts.map((p) => p.id)).toEqual(["no-face"]);
-    expect(metas).toEqual([{ id: "no-face", placeId: "daiei-kanazawa", facetId: "" }]);
   });
 
-  it("写真の無い投稿は posts / metas のどちらにも入れない（ゲージは写真で測る）", async () => {
+  it("写真の無い投稿は入れない（進み具合は写真の枚数で測る）", async () => {
     fetchTaggedEventsMock.mockResolvedValue([
       event({
         id: "text-only",
@@ -89,9 +87,8 @@ describe("loadPlacePosts", () => {
         ],
       }),
     ]);
-    const { posts, metas } = await loadPlacePosts("daiei-kanazawa");
+    const { posts } = await loadPlacePosts("daiei-kanazawa");
     expect(posts).toEqual([]);
-    expect(metas).toEqual([]);
   });
 
   it("取得失敗はそのまま throw する", async () => {
@@ -139,7 +136,6 @@ describe("loadPlacePosts", () => {
         tags: [
           ["t", "maboroshi-photo-museum"],
           ["place-name", "旧・山田商店"],
-          ["place-facet", "北面"],
           ["place-location", "35.1,135.1"],
         ],
         content: "",
@@ -166,7 +162,6 @@ describe("loadPlacePosts", () => {
         tags: [
           ["t", "maboroshi-photo-museum"],
           ["place-name", "旧・山田商店"],
-          ["place-facet", "北面"],
         ],
         content: "",
       }),
@@ -260,10 +255,6 @@ describe("loadAllPlacePosts", () => {
     const byPlace = await loadAllPlacePosts();
     expect(fetchTaggedEventsMock).toHaveBeenCalledTimes(1);
     expect(byPlace.get("daiei-kanazawa")?.posts.map((p) => p.id)).toEqual(["daiei-1", "daiei-2"]);
-    expect(byPlace.get("daiei-kanazawa")?.metas).toEqual([
-      { id: "daiei-1", placeId: "daiei-kanazawa", facetId: "north" },
-      { id: "daiei-2", placeId: "daiei-kanazawa", facetId: "entrance" },
-    ]);
     expect(byPlace.get("saigawa-pool")?.posts.map((p) => p.id)).toEqual(["pool-1"]);
     // 投稿の無い場所は Map に現れない
     expect(byPlace.has("kosaka-station")).toBe(false);
@@ -404,15 +395,21 @@ describe("loadAllPlaceData", () => {
         tags: [
           ["t", "maboroshi-photo-museum"],
           ["place", defId],
-          ["face", "facet-1"],
         ],
       }),
     ]);
     const { places, byPlace } = await loadAllPlaceData();
+    // 定義イベントに全廃前の place-facet タグが残っていても、定義として
+    // 成立し、面は読み取らない。
     expect(places.map((place) => place.id)).toEqual([
       ...PLACES.map((place) => place.id),
       defId,
     ]);
+    expect(places.find((place) => place.id === defId)).toEqual({
+      id: defId,
+      name: "旧・山田商店",
+      eraNote: "",
+    });
     expect(byPlace.get(defId)?.posts.map((p) => p.id)).toEqual(["post-1"]);
     expect(fetchTaggedEventsMock).toHaveBeenCalledTimes(1);
   });

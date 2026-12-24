@@ -6,8 +6,9 @@ import PlaceCards from "../browse/PlaceCards.tsx";
 import { PLACES } from "../data/places.ts";
 
 // 場所の一覧も「集まっている写真」と同じ実データ: PlaceCards 島がブラウザ側で
-// Nostr から全場所ぶんの投稿を取得し、ゲージの数値を state/gauge.ts の
-// 充足判定から導いて描く。定義の正本は data/places.ts で、ここでは渡すだけ。
+// Nostr から全場所ぶんの投稿を取得し、集まった写真の枚数などの集計を
+// browse/gathering.ts の純粋関数から導いて描く。定義の正本は
+// data/places.ts で、ここでは渡すだけ。
 ---
 
 <!doctype html>

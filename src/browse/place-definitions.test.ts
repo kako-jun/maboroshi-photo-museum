@@ -42,25 +42,33 @@ function definitionEvent(overrides: Partial<NostrEvent> = {}): NostrEvent {
       ["client", "maboroshi-photo-museum"],
       ["place-name", "旧・山田商店"],
       ["place-era", "1998年閉店"],
-      ["place-facet", "北面"],
-      ["place-facet", "看板"],
     ],
     ...overrides,
   });
 }
 
 describe("parsePlaceDefinitionEvent", () => {
-  it("定義イベントを Place に解釈する（面 ID は順序から決定的に作る）", () => {
+  it("定義イベントを Place に解釈する", () => {
     const place = parsePlaceDefinitionEvent(definitionEvent());
     expect(place).toEqual({
       id: DEF_ID,
       name: "旧・山田商店",
       eraNote: "1998年閉店",
-      facets: [
-        { id: "facet-1", label: "北面" },
-        { id: "facet-2", label: "看板" },
-      ],
     });
+  });
+
+  it("全廃前の place-facet タグが残っていても、無視して定義として成立する", () => {
+    const place = parsePlaceDefinitionEvent(
+      definitionEvent({
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place-name", "旧・山田商店"],
+          ["place-facet", "北面"],
+          ["place-facet", "看板"],
+        ],
+      }),
+    );
+    expect(place).toEqual({ id: DEF_ID, name: "旧・山田商店", eraNote: "" });
   });
 
   it("時代メモが無ければ空文字にし、検証を通るピンは location に載せる", () => {
@@ -69,7 +77,6 @@ describe("parsePlaceDefinitionEvent", () => {
         tags: [
           ["t", "maboroshi-photo-museum"],
           ["place-name", "旧・山田商店"],
-          ["place-facet", "北面"],
           ["place-location", "36.5713,136.6547"],
         ],
       }),
@@ -84,7 +91,6 @@ describe("parsePlaceDefinitionEvent", () => {
         tags: [
           ["t", "maboroshi-photo-museum"],
           ["place-name", "旧・山田商店"],
-          ["place-facet", "北面"],
           ["place-location", "999,999"],
         ],
       }),
@@ -100,10 +106,7 @@ describe("parsePlaceDefinitionEvent", () => {
     expect(
       parsePlaceDefinitionEvent(
         definitionEvent({
-          tags: [
-            ["place-name", "旧・山田商店"],
-            ["place-facet", "北面"],
-          ],
+          tags: [["place-name", "旧・山田商店"]],
         }),
       ),
     ).toBeNull();
@@ -120,13 +123,13 @@ describe("parsePlaceDefinitionEvent", () => {
         }),
       ),
     ).toBeNull();
-    // 面が無い
+    // place-name の値が空
     expect(
       parsePlaceDefinitionEvent(
         definitionEvent({
           tags: [
             ["t", "maboroshi-photo-museum"],
-            ["place-name", "旧・山田商店"],
+            ["place-name", "  "],
           ],
         }),
       ),

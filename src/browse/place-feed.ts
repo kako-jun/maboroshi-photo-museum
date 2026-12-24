@@ -2,21 +2,19 @@
 //
 // リレーのフィルタ（NIP-01）は単一文字のタグ名しか絞れないため、place タグでの
 // 絞り込みは取得後にクライアント側で行う（タグ付き投稿をまとめて取り、
-// parsePhotoMeta で場所が一致するものだけを残す）。
+// parsePhotoPlaceId で場所が一致するものだけを残す）。
 
 import { findPlace, type Place, type PlaceLocation } from "../data/places.ts";
 import { fetchTaggedEvents } from "../nostr/client.ts";
 import type { NostrEvent } from "../nostr/types.ts";
-import type { PhotoMeta } from "../state/gauge.ts";
-import { parsePhotoMeta, parsePhotoPost, type PhotoPost } from "./parse.ts";
+import { parsePhotoPlaceId, parsePhotoPost, type PhotoPost } from "./parse.ts";
 import { findPlaceDefinition, mergePlaceDefinitions } from "./place-definitions.ts";
 import { derivePlaceLocations } from "./place-location.ts";
 import { applyAuthorNames, loadAuthorNames, withAuthorNames } from "./profiles.ts";
 
-/** 場所ページの表示データ。写真一覧と、ゲージ算出用の写真メタ（同じ投稿の組）。 */
+/** 場所ページの表示データ。その場所の写真投稿の一覧。 */
 export interface PlacePosts {
   posts: PhotoPost[];
-  metas: PhotoMeta[];
   /**
    * 場所のピン（組み込み定義の座標 ＞ 定義イベントのピン ＞ 同じ取得の
    * 投稿から導出された座標の優先順位で解決）。どれも無ければ
@@ -28,24 +26,23 @@ export interface PlacePosts {
 /**
  * 取得済みイベントを場所ごとに振り分ける（純粋な振り分け）。
  *
- * - place タグが場所を指す投稿だけを入れる（face タグの有無は問わない）。
- * - 写真の無い投稿は数えない（ゲージは写真の充足で測る）。写真として表示できる
- *   投稿だけを posts / metas の両方に同じ順（新しい順）で入れる。
+ * - place タグが場所を指す投稿だけを入れる（写真ごとの属性タグは読まない）。
+ * - 写真の無い投稿は数えない（進み具合は写真の枚数で測る）。写真として
+ *   表示できる投稿だけを posts に新しい順で入れる。
  */
 function collectPlacePosts(events: readonly NostrEvent[]): Map<string, PlacePosts> {
   const byPlace = new Map<string, PlacePosts>();
   for (const event of events) {
-    const meta = parsePhotoMeta(event);
-    if (meta === null) continue;
+    const placeId = parsePhotoPlaceId(event);
+    if (placeId === null) continue;
     const post = parsePhotoPost(event);
     if (post === null) continue;
-    let entry = byPlace.get(meta.placeId);
+    let entry = byPlace.get(placeId);
     if (entry === undefined) {
-      entry = { posts: [], metas: [] };
-      byPlace.set(meta.placeId, entry);
+      entry = { posts: [] };
+      byPlace.set(placeId, entry);
     }
     entry.posts.push(post);
-    entry.metas.push(meta);
   }
   return byPlace;
 }
@@ -57,7 +54,7 @@ function collectPlacePosts(events: readonly NostrEvent[]): Map<string, PlacePost
  */
 export async function loadPlacePosts(placeId: string, limit = 200): Promise<PlacePosts> {
   const events = await fetchTaggedEvents(limit);
-  const entry = collectPlacePosts(events).get(placeId) ?? { posts: [], metas: [] };
+  const entry = collectPlacePosts(events).get(placeId) ?? { posts: [] };
   // ピンは同じ取得のイベントから解決する（追加の取得はしない）。優先順位は
   // 「組み込み定義 ＞ 定義イベントのピン ＞ 投稿で最も古い採用」
   // （docs/architecture.md の「場所のピン」）。
@@ -65,7 +62,7 @@ export async function loadPlacePosts(placeId: string, limit = 200): Promise<Plac
     findPlace(placeId)?.location ??
     findPlaceDefinition(events, placeId)?.location ??
     derivePlaceLocations(events).get(placeId);
-  return { posts: await withAuthorNames(entry.posts), metas: entry.metas, location };
+  return { posts: await withAuthorNames(entry.posts), location };
 }
 
 /** 全場所ぶんの読み込み結果。統合した場所一覧と、場所ごとの投稿の組。 */
@@ -91,15 +88,15 @@ async function loadAll(limit: number): Promise<AllPlaceData> {
   if (names.size === 0) return { places, byPlace };
   const named = new Map<string, PlacePosts>();
   for (const [placeId, entry] of byPlace) {
-    named.set(placeId, { posts: applyAuthorNames(entry.posts, names), metas: entry.metas });
+    named.set(placeId, { posts: applyAuthorNames(entry.posts, names) });
   }
   return { places, byPlace: named };
 }
 
 /**
  * 全場所ぶんの写真投稿と場所一覧をまとめて1回の取得で読む。
- * トップページの場所一覧（場所ごとのゲージ表示と、定義イベントで追加された
- * 場所の表示）が使う。取得失敗時は throw する（呼び出し側が失敗表示を出す）。
+ * トップページの場所一覧（場所ごとの集まり具合の表示と、定義イベントで
+ * 追加された場所の表示）が使う。取得失敗時は throw する（呼び出し側が失敗表示を出す）。
  */
 export async function loadAllPlaceData(limit = 200): Promise<AllPlaceData> {
   return loadAll(limit);

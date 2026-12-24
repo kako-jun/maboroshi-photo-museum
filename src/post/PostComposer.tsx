@@ -1,7 +1,9 @@
 // 投稿ページの投稿フォーム（React 島）。
 //
-// 流れ: 鍵の用意（未鍵の初回だけ）→ 場所を選ぶ → 面を選ぶ → 写真を選ぶ（複数可）→
-// 一言（任意）→ 投稿する。投稿は「前処理フック（post/preprocess.ts）→ nostr.build へ
+// 流れ: 鍵の用意（未鍵の初回だけ）→ 場所を選ぶ → 写真を選ぶ（複数可）→
+// 一言（任意）→ 投稿する。投稿は「場所＋写真（＋任意の日付）」だけで、
+// 写真ごとに属性（写っている面など）を選ばせない（投稿する人の負担に
+// しない。面の仕様は 2026-12-24 に全廃）。投稿は「前処理フック（post/preprocess.ts）→ nostr.build へ
 // アップロード → イベント構築（nostr/events.ts の純粋関数）→ 署名（nostr/keys.ts）→
 // publish（nostr/client.ts）」の順で進み、成功したら場所ページへのリンクを出す。
 // 写真は元の色のまま扱う（灰色化しない）。
@@ -175,7 +177,6 @@ export default function PostComposer() {
   const [placesLoaded, setPlacesLoaded] = useState(false);
   const [showAddPlace, setShowAddPlace] = useState(false);
   const [placeId, setPlaceId] = useState<string>(initialPlaceId);
-  const [facetId, setFacetId] = useState<string>("");
   const [photos, setPhotos] = useState<SelectedPhoto[]>([]);
   const [caption, setCaption] = useState("");
   const [phase, setPhase] = useState<Phase>({ status: "idle" });
@@ -262,7 +263,6 @@ export default function PostComposer() {
     const first = places[0];
     if (first !== undefined) {
       setPlaceId(first.id);
-      setFacetId("");
     }
   }, [placesLoaded, place, places]);
 
@@ -398,7 +398,6 @@ export default function PostComposer() {
 
   function handlePlaceChange(next: string) {
     setPlaceId(next);
-    setFacetId("");
     setPlacePin(null);
     setPhase({ status: "idle" });
   }
@@ -615,7 +614,6 @@ export default function PostComposer() {
       setPhase({ status: "working", label: "投稿を公開しています…" });
       const template = buildPhotoPostTemplate({
         placeId: place.id,
-        facetId: facetId === "" ? null : facetId,
         caption,
         images,
         // 場所のピン: ピン設定の欄が出ている場所で、利用者がピンを
@@ -654,7 +652,6 @@ export default function PostComposer() {
     }
     setPhotos([]);
     setCaption("");
-    setFacetId("");
     setPlacePin(null);
     setPhase({ status: "idle" });
   }
@@ -722,24 +719,6 @@ export default function PostComposer() {
           onCancel={() => setShowAddPlace(false)}
         />
       )}
-
-      <label className="post-label" htmlFor="post-facet">
-        写っている面
-      </label>
-      <select
-        id="post-facet"
-        className="post-select"
-        value={facetId}
-        onChange={(e) => setFacetId(e.target.value)}
-        disabled={working}
-      >
-        <option value="">面を指定しない</option>
-        {place?.facets.map((facet) => (
-          <option key={facet.id} value={facet.id}>
-            {facet.label}
-          </option>
-        ))}
-      </select>
 
       <span className="post-label">写真</span>
       <label className="post-file-button">

@@ -105,7 +105,6 @@ describe("SearchPage", () => {
       id: "e".repeat(64),
       name: "旧・山田商店",
       eraNote: "1998年閉店",
-      facets: [{ id: "facet-1", label: "北面" }],
     };
     loadMergedPlacesMock.mockResolvedValue([...PLACES, addedPlace]);
     loadSearchPostsMock.mockResolvedValue([]);

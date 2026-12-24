@@ -1,5 +1,6 @@
 // PlaceCards の3状態（読み込み中／取得失敗／実データ表示）を検証する。
-// 読み込み層（browse/place-feed）はモックし、島の表示分岐とゲージ・協力表示だけを見る。
+// 読み込み層（browse/place-feed）はモックし、島の表示分岐と集まり具合・
+// 協力表示だけを見る。進み具合は写真の枚数で出す（面の充足は全廃）。
 const { loadSharedMock } = vi.hoisted(() => ({
   loadSharedMock: vi.fn(),
 }));
@@ -11,7 +12,6 @@ vi.mock("./place-feed.ts", () => ({
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PLACES } from "../data/places.ts";
-import type { PhotoMeta } from "../state/gauge.ts";
 import PlaceCards from "./PlaceCards.tsx";
 import type { PhotoPost } from "./parse.ts";
 import type { PlacePosts } from "./place-feed.ts";
@@ -30,13 +30,8 @@ function post(id: string, authorLabel = "01234567…cdef"): PhotoPost {
   };
 }
 
-function placePosts(placeId: string, facetIds: readonly string[]): PlacePosts {
-  const metas: PhotoMeta[] = facetIds.map((facetId, i) => ({
-    id: `${placeId}-${i}`,
-    placeId,
-    facetId,
-  }));
-  return { posts: facetIds.map((_, i) => post(`${placeId}-${i}`)), metas };
+function placePosts(placeId: string, count: number): PlacePosts {
+  return { posts: Array.from({ length: count }, (_, i) => post(`${placeId}-${i}`)) };
 }
 
 describe("PlaceCards", () => {
@@ -56,50 +51,41 @@ describe("PlaceCards", () => {
     expect(container.querySelector(".add-place-entry .skel-button")).not.toBeNull();
   });
 
-  it("投稿がまだ無い場所は 0面・あと全N面 で蘇る！・写真を募集中 と正直に出す", async () => {
+  it("投稿がまだ無い場所は 写真0枚・写真を募集中 と正直に出す", async () => {
     loadSharedMock.mockResolvedValue({ places: PLACES, byPlace: new Map() });
     render(<PlaceCards places={PLACES} />);
-    // ダイエーは全8面が未充足
-    expect(await screen.findAllByText(/みんなで集めた/)).toHaveLength(PLACES.length);
+    expect(await screen.findAllByText(/みんなで集めた写真/)).toHaveLength(PLACES.length);
     expect(screen.getByText("1981年開店・2005年閉店")).toBeInTheDocument();
-    // 0面のカードには「あと 8面 で蘇る！」が出る（ダイエー跡）
     const daiei = screen.getByRole("link", { name: /金沢・ダイエー跡/ });
-    expect(daiei.textContent).toContain("みんなで集めた 0面");
-    expect(daiei.textContent).toContain("あと 8面 で蘇る！");
+    expect(daiei.textContent).toContain("みんなで集めた写真 0枚");
     expect(daiei.textContent).toContain("写真を募集中");
-    // どこも蘇っていないので「蘇った場所」の見出しは出ない
-    expect(screen.queryByText("蘇った場所")).not.toBeInTheDocument();
     // カードは場所ページへのリンク
     expect(daiei).toHaveAttribute("href", "/place/daiei-kanazawa/");
   });
 
-  it("実投稿からゲージと協力を出す（1面充足・1人が協力中・最新の寄せ手）", async () => {
+  it("実投稿から集まり具合と協力を出す（写真の枚数・1人が協力中・最新の寄せ手）", async () => {
     const byPlace = new Map<string, PlacePosts>([
-      ["daiei-kanazawa", placePosts("daiei-kanazawa", ["north"])],
+      ["daiei-kanazawa", placePosts("daiei-kanazawa", 3)],
     ]);
     loadSharedMock.mockResolvedValue({ places: PLACES, byPlace });
     render(<PlaceCards places={PLACES} />);
     const daiei = await screen.findByRole("link", { name: /金沢・ダイエー跡/ });
-    expect(daiei.textContent).toContain("みんなで集めた 1面");
-    expect(daiei.textContent).toContain("あと 7面 で蘇る！");
+    expect(daiei.textContent).toContain("みんなで集めた写真 3枚");
     expect(daiei.textContent).toContain("1人が協力中");
     expect(daiei.textContent).toContain("01234567…cdefさんが写真を寄せました");
   });
 
-  it("全ての面が埋まった場所は「蘇った場所」に分けて出す", async () => {
+  it("面の充足のような表示は出ない（進み具合は枚数だけ）", async () => {
     const byPlace = new Map<string, PlacePosts>([
-      [
-        "hokuriku-shokudo",
-        placePosts("hokuriku-shokudo", ["north", "south", "entrance", "sign", "interior", "kitchen"]),
-      ],
+      ["hokuriku-shokudo", placePosts("hokuriku-shokudo", 6)],
     ]);
     loadSharedMock.mockResolvedValue({ places: PLACES, byPlace });
     render(<PlaceCards places={PLACES} />);
-    expect(await screen.findByText("蘇った場所")).toBeInTheDocument();
-    const shokudo = screen.getByRole("link", { name: /旧・北陸駅前食堂/ });
-    expect(shokudo.textContent).toContain("幻想モード解放済み");
-    expect(shokudo.textContent).toContain("みんなで集めた 6面");
-    expect(shokudo.textContent).toContain("全部の面が集まりました！");
+    const shokudo = await screen.findByRole("link", { name: /旧・北陸駅前食堂/ });
+    expect(shokudo.textContent).toContain("みんなで集めた写真 6枚");
+    expect(shokudo.textContent).not.toContain("面");
+    expect(screen.queryByText("蘇った場所")).not.toBeInTheDocument();
+    expect(screen.queryByText(/幻想モード/)).not.toBeInTheDocument();
   });
 
   it("定義イベントで追加された場所もカードに出て、汎用ページへリンクする", async () => {
@@ -107,18 +93,13 @@ describe("PlaceCards", () => {
       id: "e".repeat(64),
       name: "旧・山田商店",
       eraNote: "1998年閉店",
-      facets: [
-        { id: "facet-1", label: "北面" },
-        { id: "facet-2", label: "看板" },
-      ],
     };
     loadSharedMock.mockResolvedValue({ places: [...PLACES, addedPlace], byPlace: new Map() });
     render(<PlaceCards places={PLACES} />);
     const card = await screen.findByRole("link", { name: /旧・山田商店/ });
     expect(card).toHaveAttribute("href", `/place/?id=${addedPlace.id}`);
     // 写真が0枚の場所は「写真を募集中」として出る（場所だけの登録で募集できる）
-    expect(card.textContent).toContain("みんなで集めた 0面");
-    expect(card.textContent).toContain("あと 2面 で蘇る！");
+    expect(card.textContent).toContain("みんなで集めた写真 0枚");
     expect(card.textContent).toContain("写真を募集中");
   });
 

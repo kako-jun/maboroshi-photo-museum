@@ -1,6 +1,7 @@
 // トップページの場所一覧（React 島）。ブラウザ側で Nostr リレーから
-// 全場所ぶんの写真投稿をまとめて取得し、場所ごとの復元ゲージ（実投稿から算出）と
-// 協力の様子（みんなで集めた面・協力者数・最新の寄せ手）をカードで出す。
+// 全場所ぶんの写真投稿をまとめて取得し、場所ごとの集まり具合（集まった
+// 写真の枚数・協力者数・最新の寄せ手）をカードで出す。進み具合は写真の
+// 枚数で出す（面の充足で測る仕様は 2026-12-24 に全廃）。
 // 読み込み中は実カードと同じ構造の骨組み（協力の行・末尾の追加導線まで含む）を
 // 出す。取得に失敗したら骨組みはやめ、読み込み中の並びと同じ高さの箱で
 // 失敗を伝える（骨組みのままだと「まだ読み込み中」に見えるため。スライス25）。
@@ -15,18 +16,18 @@
 import { useEffect, useState } from "react";
 import type { Place } from "../data/places.ts";
 import AddPlaceForm from "../post/AddPlaceForm.tsx";
-import { computeGauge, type GaugeStatus } from "../state/gauge.ts";
 import { summarizePlaceGathering, type PlaceGathering } from "./gathering.ts";
 import { loadAllPlaceDataShared, type AllPlaceData, type PlacePosts } from "./place-feed.ts";
 import { placePageHref } from "./place-definitions.ts";
 
-const EMPTY_POSTS: PlacePosts = { posts: [], metas: [] };
+const EMPTY_POSTS: PlacePosts = { posts: [] };
 
 // 失敗表示の箱の高さ（スライス25）。読み込み中の並び（骨組みカード＋末尾の
 // 追加導線の箱）と同じ高さを確保し、失敗に切り替わっても下が動かないように
-// する。実測（390px幅・実フォント）: 骨組みカードは 165.5px＋下の余白 12px、
-// 末尾の追加導線の箱は 134px。
-const SKELETON_CARD_PITCH_PX = 177.5;
+// する。実測（390px幅・実フォント）: 骨組みカードは 149.5px＋下の余白 12px、
+// 末尾の追加導線の箱は 134px。カードの高さはスライス21時点の実測 165.5px
+// から、スライス26で外したバーの高さ（16px）を引いた値。
+const SKELETON_CARD_PITCH_PX = 161.5;
 const ADD_PLACE_ENTRY_HEIGHT_PX = 134;
 
 type CardsState =
@@ -36,7 +37,6 @@ type CardsState =
 
 interface PlaceCardData {
   place: Place;
-  gauge: GaugeStatus;
   gathering: PlaceGathering;
 }
 
@@ -102,31 +102,16 @@ export default function PlaceCards({ places }: { places: readonly Place[] }) {
     const entry = state.data.byPlace.get(place.id) ?? EMPTY_POSTS;
     return {
       place,
-      gauge: computeGauge(place, entry.metas),
       gathering: summarizePlaceGathering(entry.posts),
     };
   });
-  const gathering = cards.filter((c) => !c.gauge.isUnlocked);
-  const revived = cards.filter((c) => c.gauge.isUnlocked);
 
   return (
     <>
-      {gathering.length > 0 && (
-        <>
-          <h2 className="place-list-title">最近集まっている場所</h2>
-          {gathering.map((card) => (
-            <PlaceCard key={card.place.id} card={card} />
-          ))}
-        </>
-      )}
-      {revived.length > 0 && (
-        <>
-          <h2 className="place-list-title">蘇った場所</h2>
-          {revived.map((card) => (
-            <PlaceCard key={card.place.id} card={card} />
-          ))}
-        </>
-      )}
+      <h2 className="place-list-title">最近集まっている場所</h2>
+      {cards.map((card) => (
+        <PlaceCard key={card.place.id} card={card} />
+      ))}
       <div className="win add-place-entry">
         {showAddForm ? (
           <AddPlaceForm onCancel={() => setShowAddForm(false)} />
@@ -144,8 +129,8 @@ export default function PlaceCards({ places }: { places: readonly Place[] }) {
 }
 
 /**
- * 実カードと同じ構造の骨組み（スライス21）。名前・時代メモ・ゲージの溝・
- * 数値の行・協力の行まで実カードと同じ箱で作り、差し替えても高さが変わらない
+ * 実カードと同じ構造の骨組み（スライス21）。名前・時代メモ・数値の行・
+ * 協力の行まで実カードと同じ箱で作り、差し替えても高さが変わらない
  * ようにする。名前と時代メモは定義にある実データなのでそのまま見せ、
  * 数値の代わりだけを棒にする。骨組みは読み込み中だけに出す（取得失敗時は
  * 失敗表示に切り替える。スライス25）。
@@ -156,9 +141,7 @@ function SkeletonPlaceCard({ place }: { place: Place }) {
       <div className="info">
         <div className="name">{place.name}</div>
         <div className="sub">{place.eraNote}</div>
-        <div className="bar" />
         <div className="meta">
-          <span className="skel skel-meta" />
           <span className="skel skel-meta" />
         </div>
         <div className="coop">
@@ -171,27 +154,15 @@ function SkeletonPlaceCard({ place }: { place: Place }) {
 }
 
 function PlaceCard({ card }: { card: PlaceCardData }) {
-  const { place, gauge, gathering } = card;
+  const { place, gathering } = card;
   return (
     <a className="card" href={placePageHref(place)}>
       <div className="info">
         <div className="name">{place.name}</div>
-        <div className="sub">{gauge.isUnlocked ? "幻想モード解放済み" : place.eraNote}</div>
-        <div className="bar">
-          <i style={{ width: `${gauge.percent}%` }} />
-        </div>
+        <div className="sub">{place.eraNote}</div>
         <div className="meta">
           <span>
-            みんなで集めた <b>{gauge.filledCount}面</b>
-          </span>
-          <span>
-            {gauge.isUnlocked ? (
-              "全部の面が集まりました！"
-            ) : (
-              <>
-                あと <b>{gauge.remainingCount}面</b> で蘇る！
-              </>
-            )}
+            みんなで集めた写真 <b>{gathering.photoCount}枚</b>
           </span>
         </div>
         <div className="coop">

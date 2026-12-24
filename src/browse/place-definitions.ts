@@ -3,33 +3,17 @@
 // 利用者が追加した場所は、定義が Nostr イベント（kind 1＋アプリタグ）に
 // 残る（スライス19、Issue #57。規約の正本は docs/architecture.md の
 // 「場所の定義イベント」）。読み取り側は「組み込み定義（data/places.ts）＋
-// 定義イベント」を統合した場所一覧を作り、写真投稿・ゲージ・検索・地図・
+// 定義イベント」を統合した場所一覧を作り、写真投稿・検索・地図・
 // 場所ページ・投稿画面はその一覧に対して従来どおり動く。
 // 場所 ID は定義イベントの id そのもの（安定・一意）。
 
 import { PLACES, findPlace, type Place } from "../data/places.ts";
 import { fetchTaggedEvents } from "../nostr/client.ts";
 import { TAG_MABOROSHI } from "../nostr/constants.ts";
-import {
-  PLACE_ERA_TAG,
-  PLACE_FACET_TAG,
-  PLACE_NAME_TAG,
-  facetIdForIndex,
-} from "../nostr/place-definition.ts";
+import { PLACE_ERA_TAG, PLACE_NAME_TAG } from "../nostr/place-definition.ts";
 import { parsePlaceLocationValue } from "../nostr/place-location.ts";
 import type { NostrEvent } from "../nostr/types.ts";
 import { firstTagValue } from "./parse.ts";
-
-/** 指定名のタグの値を全て出現順に取り出す（空の値は落とす）。 */
-function allTagValues(event: NostrEvent, name: string): string[] {
-  const values: string[] = [];
-  for (const tag of event.tags) {
-    if (tag[0] !== name) continue;
-    const value = tag[1];
-    if (typeof value === "string" && value.trim() !== "") values.push(value.trim());
-  }
-  return values;
-}
 
 /**
  * 場所の定義イベントを Place に解釈する。定義イベントでなければ null。
@@ -37,10 +21,10 @@ function allTagValues(event: NostrEvent, name: string): string[] {
  * 定義イベントの条件:
  * - kind 1 で、アプリタグ（t = maboroshi-photo-museum）を持つ。
  * - ["place-name", "<場所名>"] がある（定義イベントの目印。写真投稿には付かない）。
- * - ["place-facet", "<面ラベル>"] が1つ以上ある（ゲージの測れない場所は定義にしない）。
  * 時代メモ（place-era）が無ければ空文字、ピン（place-location）が
  * 検証を通れば location に載せる（導出の優先順位は docs/architecture.md）。
- * 面 ID はタグの並び順から決定的に作る（nostr/place-definition.ts）。
+ * 定義が持つのは名前・時代メモ・ピンだけ（「集める面」の仕様は
+ * 2026-12-24 に全廃したため、place-facet タグは読まない）。
  */
 export function parsePlaceDefinitionEvent(event: NostrEvent): Place | null {
   if (event.kind !== 1) return null;
@@ -50,17 +34,11 @@ export function parsePlaceDefinitionEvent(event: NostrEvent): Place | null {
   if (!hasAppTag) return null;
   const name = firstTagValue(event, PLACE_NAME_TAG)?.trim();
   if (name === undefined || name === "") return null;
-  const facetLabels = allTagValues(event, PLACE_FACET_TAG);
-  if (facetLabels.length === 0) return null;
 
   const place: Place = {
     id: event.id,
     name,
     eraNote: firstTagValue(event, PLACE_ERA_TAG)?.trim() ?? "",
-    facets: facetLabels.map((label, index) => ({
-      id: facetIdForIndex(index),
-      label,
-    })),
   };
   const rawLocation = firstTagValue(event, "place-location");
   if (rawLocation !== null) {

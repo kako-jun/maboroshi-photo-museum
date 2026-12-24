@@ -1,5 +1,8 @@
 // 場所を追加するフォーム（スライス19、Issue #57）。
 //
+// 入力は名前・時代メモ・ピンだけ。場所ごとに「集める面」を決めさせる
+// 仕様は持たない（2026-12-24 に kako の指示で全廃。投稿は簡単に）。
+//
 // 利用者が新しい場所を増やすための入力欄一式。送信すると場所の定義
 // イベント（nostr/events.ts の buildPlaceDefinitionTemplate）を署名して
 // 公開し、場所 ID は署名済みイベントの id になる。成功した場所は、
@@ -21,7 +24,6 @@ import type { Place, PlaceLocation } from "../data/places.ts";
 import { publishEvent } from "../nostr/client.ts";
 import { buildPlaceDefinitionTemplate } from "../nostr/events.ts";
 import { hasStoredKey, isNip07Enabled, signTemplate } from "../nostr/keys.ts";
-import { DEFAULT_FACET_LABELS } from "../nostr/place-definition.ts";
 import { formatPlaceLocationValue } from "../nostr/place-location.ts";
 import { KeySetup, useNip07Available } from "./KeySetup.tsx";
 import PlacePinPicker from "./PlacePinPicker.tsx";
@@ -52,7 +54,6 @@ export default function AddPlaceForm({
   const nip07Available = useNip07Available();
   const [name, setName] = useState("");
   const [eraNote, setEraNote] = useState("");
-  const [facetLabels, setFacetLabels] = useState<string[]>([...DEFAULT_FACET_LABELS]);
   const [pin, setPin] = useState<PlaceLocation | null>(initialPin ?? null);
   // ピンが EXIF の初期位置のままか（利用者が地図で動かす・外すと false）。
   const [pinFromExif, setPinFromExif] = useState<boolean>(initialPin != null);
@@ -111,7 +112,6 @@ export default function AddPlaceForm({
           onClick={() => {
             setName("");
             setEraNote("");
-            setFacetLabels([...DEFAULT_FACET_LABELS]);
             pinTouchedRef.current = false;
             setPin(initialPin ?? null);
             setPinFromExif(initialPin != null);
@@ -129,18 +129,6 @@ export default function AddPlaceForm({
     );
   }
 
-  function handleFacetChange(index: number, value: string) {
-    setFacetLabels((prev) => prev.map((label, i) => (i === index ? value : label)));
-  }
-
-  function handleFacetRemove(index: number) {
-    setFacetLabels((prev) => prev.filter((_, i) => i !== index));
-  }
-
-  function handleFacetAdd() {
-    setFacetLabels((prev) => [...prev, ""]);
-  }
-
   async function handleSubmit() {
     if (working || submittingRef.current) return;
     submittingRef.current = true;
@@ -149,7 +137,6 @@ export default function AddPlaceForm({
       const template = buildPlaceDefinitionTemplate({
         name,
         eraNote,
-        facetLabels,
         placeLocation: pin,
       });
       const signed = await signTemplate(template);
@@ -200,36 +187,6 @@ export default function AddPlaceForm({
         placeholder="例: 1998年閉店"
         disabled={working}
       />
-
-      <span className="post-label">集める面</span>
-      <p className="post-note">
-        この場所の写真で集める面です。写真を投稿するときに、写っている面を選んで結びつけます。面が全部集まると、その場所が蘇ります。
-      </p>
-      {facetLabels.map((label, index) => (
-        <div className="add-place-facet" key={index}>
-          <input
-            className="post-input"
-            type="text"
-            value={label}
-            onChange={(e) => handleFacetChange(index, e.target.value)}
-            placeholder="面の名前"
-            aria-label={`面 ${index + 1} の名前`}
-            disabled={working}
-          />
-          <button
-            type="button"
-            className="add-place-facet-remove"
-            onClick={() => handleFacetRemove(index)}
-            disabled={working || facetLabels.length <= 1}
-            aria-label={`面 ${index + 1} を削除`}
-          >
-            削除
-          </button>
-        </div>
-      ))}
-      <button type="button" className="post-secondary" onClick={handleFacetAdd} disabled={working}>
-        面を追加する
-      </button>
 
       <span className="post-label">場所のピン（任意）</span>
       <p className="post-note">

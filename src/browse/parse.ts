@@ -4,7 +4,6 @@
 
 import { isValidPhotoDate } from "../nostr/photo-date.ts";
 import type { NostrEvent } from "../nostr/types.ts";
-import type { PhotoMeta } from "../state/gauge.ts";
 
 /**
  * フィード表示用の写真投稿。
@@ -132,20 +131,15 @@ export function firstTagValue(event: NostrEvent, name: string): string | null {
 }
 
 /**
- * Nostr イベントをゲージ判定用の PhotoMeta に変換する純粋関数。
+ * Nostr イベントが属する場所の ID を取り出す純粋関数。
  *
- * ひも付け規約（docs/architecture.md「投稿タグ規約（place / face）」）:
+ * ひも付け規約（docs/architecture.md「投稿タグ規約（place）」）:
  * - ["place", "<場所ID>"] が無い投稿は場所に属さないので null を返す。
- * - ["face", "<面ID>"] が無い投稿は facetId を空文字にする。空文字はどの場所の
- *   定義にも無い面IDなので、写真としては数えるがゲージには数えない
- *   （computeGauge が定義外の面を数えない性質を使う）。
- * - 定義外の面IDが付いた投稿もそのまま返す（ゲージに数えないのは computeGauge の責務）。
+ * - 写真ごとの属性タグ（写っている面など）は読まない。投稿は
+ *   「場所＋写真」だけで、面の仕様は 2026-12-24 に全廃した。
  */
-export function parsePhotoMeta(event: NostrEvent): PhotoMeta | null {
-  const placeId = firstTagValue(event, "place");
-  if (placeId === null) return null;
-  const facetId = firstTagValue(event, "face") ?? "";
-  return { id: event.id, placeId, facetId };
+export function parsePhotoPlaceId(event: NostrEvent): string | null {
+  return firstTagValue(event, "place");
 }
 
 /** 撮影日（"YYYY-MM-DD"）を「1995年5月1日」形式に整える。 */

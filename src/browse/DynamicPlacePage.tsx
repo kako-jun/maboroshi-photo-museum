@@ -5,7 +5,7 @@
 // （/place/?id=<場所ID>）が、ブラウザ側で場所の定義を引き直して描く。
 // 組み込みの ID が指定された場合も、定義（places.ts）からそのまま描く。
 // 定義が引けた後の実データ欄は、静的ページと同じ PlaceDetail 島を使う。
-// 読み込み中は文言を出さず、見出し・投稿ボタン・ゲージ・写真領域の骨組みを
+// 読み込み中は文言を出さず、見出し・投稿ボタン・集まり具合・写真領域の骨組みを
 // 予約箱（.place-page-reserve）に置き、取得失敗時も同じ高さの箱の中で
 // 失敗を伝える（スライス21）。
 // 意匠は global.css の .place-head / .post-cta / .feed-* を使う。
@@ -13,7 +13,7 @@
 import { useEffect, useState } from "react";
 import { findPlace, type Place } from "../data/places.ts";
 import { loadMergedPlaces } from "./place-definitions.ts";
-import PlaceDetail, { GaugeSkeleton } from "./PlaceDetail.tsx";
+import PlaceDetail, { GatheringSkeleton } from "./PlaceDetail.tsx";
 
 type PageState =
   | { status: "loading" }
@@ -71,7 +71,7 @@ export default function DynamicPlacePage() {
           </p>
         </header>
         <div className="post-cta skel-cta" />
-        <GaugeSkeleton />
+        <GatheringSkeleton />
         <h2 className="place-section-title">この場所の写真</h2>
         <div className="feed-status feed-reserve">
           <span className="skel skel-feed-line" style={{ width: "82%" }} />

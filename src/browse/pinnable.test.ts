@@ -7,7 +7,6 @@ function place(partial: Partial<Place> & { id: string }): Place {
   return {
     name: partial.id,
     eraNote: "",
-    facets: [],
     ...partial,
   };
 }

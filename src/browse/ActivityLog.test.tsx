@@ -77,12 +77,11 @@ describe("ActivityLog", () => {
 
   it("要約行の協力者は全場所を通じた distinct 数、写真は総数で出す", async () => {
     const byPlace = new Map<string, PlacePosts>([
-      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 2, ALICE)], metas: [] }],
+      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 2, ALICE)] }],
       [
         "saigawa-pool",
         {
           posts: [post("p2", "ありす", 200, 1, ALICE), post("p3", "ぼぶ", 300, 3, BOB)],
-          metas: [],
         },
       ],
     ]);
@@ -95,8 +94,8 @@ describe("ActivityLog", () => {
 
   it("最近の投稿を新しい順に「○○さんが 〈場所名〉 に写真を ○枚 寄せました」で出す", async () => {
     const byPlace = new Map<string, PlacePosts>([
-      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 1)], metas: [] }],
-      ["saigawa-pool", { posts: [post("p2", "ぼぶ", 200, 2)], metas: [] }],
+      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 1)] }],
+      ["saigawa-pool", { posts: [post("p2", "ぼぶ", 200, 2)] }],
     ]);
     loadSharedMock.mockResolvedValue({ places: PLACES, byPlace });
     render(<ActivityLog />);
@@ -111,10 +110,9 @@ describe("ActivityLog", () => {
       id: "e".repeat(64),
       name: "旧・山田商店",
       eraNote: "1998年閉店",
-      facets: [{ id: "facet-1", label: "北面" }],
     };
     const byPlace = new Map<string, PlacePosts>([
-      [addedPlace.id, { posts: [post("p9", "ちゃみ", 300, 3)], metas: [] }],
+      [addedPlace.id, { posts: [post("p9", "ちゃみ", 300, 3)] }],
     ]);
     loadSharedMock.mockResolvedValue({ places: [...PLACES, addedPlace], byPlace });
     render(<ActivityLog />);
