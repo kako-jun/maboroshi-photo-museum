@@ -11,9 +11,11 @@
 // contributorBadges、取得は場所カードと共有の loadAllPlaceDataShared を使う
 // （場所名は統合した場所一覧から引くため、定義イベントで追加された場所の
 // 投稿もログに出る）。投稿が無いときは要約行で正直に 0 と出し、誘いの文を
-// 添える。読み込み中は文言を出さず骨組みだけを置き、取得失敗時も窓を残す
-// （.log の min-height で最大表示と同じ高さを確保し、状態が切り替わっても
-// 下の要素が動かないようにする。スライス21）。
+// 添える。読み込み中は文言を出さず骨組みだけを置く。取得に失敗したら
+// 骨組みはやめ、窓の中で失敗表示（文＋再試行ボタン）に切り替える
+// （骨組みのままだと「まだ読み込み中」に見えるため。スライス25）。
+// どの状態でも .log の min-height で最大表示と同じ高さを確保し、状態が
+// 切り替わっても下の要素が動かないようにする（スライス21）。
 
 import { useEffect, useState } from "react";
 import {
@@ -39,9 +41,11 @@ type LogState =
 
 export default function ActivityLog() {
   const [state, setState] = useState<LogState>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    setState({ status: "loading" });
     loadAllPlaceDataShared()
       .then((data) => {
         if (!cancelled) {
@@ -59,11 +63,27 @@ export default function ActivityLog() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
-  if (state.status === "error" || state.status === "loading") {
-    // 読み込み中も取得失敗時も、最大表示（要約行＋5行）と同じ高さの窓に
-    // 骨組みだけを置く（失敗を文言で伝えるのは場所カード側の役割）。
+  if (state.status === "error") {
+    // 取得に失敗したら骨組みはやめ、窓の中で失敗を伝える（スライス25）。
+    // 高さは .log の min-height が読み込み中・実表示と揃える。
+    return (
+      <section className="win activity" aria-label="最近の活動">
+        <div className="log">
+          <p className="log-note">
+            最近の活動を読み込めませんでした。通信状態を確認して、もう一度お試しください。
+          </p>
+          <button type="button" className="feed-retry" onClick={() => setAttempt((n) => n + 1)}>
+            もう一度読み込む
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (state.status === "loading") {
+    // 読み込み中は、最大表示（要約行＋5行）と同じ高さの窓に骨組みだけを置く。
     return (
       <section className="win activity" aria-label="最近の活動">
         <div className="log" aria-hidden="true">

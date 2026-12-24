@@ -131,7 +131,7 @@ describe("PlaceCards", () => {
     expect(await screen.findByRole("button", { name: "新しい鍵を作る" })).toBeInTheDocument();
   });
 
-  it("取得失敗時は数値を出さず注記に倒し、再読み込みで復帰できる", async () => {
+  it("取得失敗時は骨組みを出さず失敗表示に切り替え、再読み込みで復帰できる", async () => {
     loadSharedMock
       .mockRejectedValueOnce(new Error("no relay reachable"))
       .mockResolvedValue({ places: PLACES, byPlace: new Map() });
@@ -140,8 +140,9 @@ describe("PlaceCards", () => {
     // サンプル数値のようなものは出ていない
     expect(screen.queryByText(/みんなで集めた/)).not.toBeInTheDocument();
     expect(screen.queryByText("金沢・ダイエー跡")).not.toBeInTheDocument();
-    // 失敗時も骨組みのカードと失敗表示の箱で高さを確保する（下が動かない）
-    expect(container.querySelectorAll(".card .skel-name")).toHaveLength(PLACES.length);
+    // 失敗時は骨組みのカードを残さず、失敗表示の箱に切り替える（スライス25）
+    expect(container.querySelectorAll(".card")).toHaveLength(0);
+    expect(container.querySelectorAll(".skel")).toHaveLength(0);
     expect(container.querySelector(".place-list-error-box")).not.toBeNull();
     const button = screen.getByRole("button", { name: "もう一度読み込む" });
     fireEvent.click(button);

@@ -10,7 +10,7 @@ vi.mock("./place-feed.ts", () => ({
   loadAllPlaceDataShared: loadSharedMock,
 }));
 
-import { act, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PLACES } from "../data/places.ts";
 import ActivityLog from "./ActivityLog.tsx";
@@ -123,16 +123,26 @@ describe("ActivityLog", () => {
     expect(rows[0]?.textContent).toContain("ちゃみさんが 旧・山田商店 に写真を 3枚 寄せました");
   });
 
-  it("取得失敗時も文言は出さず、窓の高さを変えない（骨組みのまま残す）", async () => {
+  it("取得失敗時は骨組みをやめて、窓の中で失敗表示と再読み込みを出す", async () => {
     loadSharedMock.mockRejectedValue(new Error("no relay reachable"));
     const { container } = render(<ActivityLog />);
-    // 失敗が島に伝わるまで進める
-    await act(async () => {});
-    // 窓は消えず（高さが変わらず）、文言も出ない
+    expect(await screen.findByText(/最近の活動を読み込めませんでした/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "もう一度読み込む" })).toBeInTheDocument();
+    // 窓は残るが、骨組みは残らない（「まだ読み込み中」に見えない。スライス25）
     const log = container.querySelector(".activity .log");
     expect(log).not.toBeNull();
-    expect(log?.textContent).not.toMatch(/読み込めませんでした/);
-    expect(log?.querySelector(".log-summary")).not.toBeNull();
-    expect(log?.querySelectorAll(".row .skel")).toHaveLength(5);
+    expect(log?.querySelectorAll(".skel, .skel-face")).toHaveLength(0);
+    expect(log?.querySelector(".log-summary")).toBeNull();
+  });
+
+  it("再読み込みで取得し直し、成功すれば要約行と活動を出す", async () => {
+    loadSharedMock
+      .mockRejectedValueOnce(new Error("no relay reachable"))
+      .mockResolvedValue({ places: PLACES, byPlace: new Map() });
+    render(<ActivityLog />);
+    const button = await screen.findByRole("button", { name: "もう一度読み込む" });
+    fireEvent.click(button);
+    expect(await screen.findByText(/0人/)).toBeInTheDocument();
+    expect(loadSharedMock).toHaveBeenCalledTimes(2);
   });
 });

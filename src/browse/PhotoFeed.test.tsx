@@ -52,8 +52,10 @@ describe("PhotoFeed", () => {
     const { container } = render(<PhotoFeed />);
     expect(await screen.findByText(/写真を読み込めませんでした/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "もう一度読み込む" })).toBeInTheDocument();
-    // 失敗表示も予約箱（.feed-reserve）の中で完結し、高さが変わらない
+    // 失敗表示も予約箱（.feed-reserve）の中で完結し、高さが変わらない。
+    // 骨組みは残らない（スライス25）
     expect(container.querySelector(".feed-reserve")).not.toBeNull();
+    expect(container.querySelectorAll(".skel")).toHaveLength(0);
   });
 
   it("再読み込みボタンで取得を再実行し、成功すれば写真を出す", async () => {

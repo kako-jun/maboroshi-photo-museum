@@ -76,14 +76,17 @@ describe("PlaceDetail", () => {
     expect(screen.getByLabelText("南面：まだ集まっていません")).toBeInTheDocument();
   });
 
-  it("取得失敗なら失敗表示と再読み込みボタンを出す", async () => {
+  it("取得失敗なら骨組みをやめて失敗表示と再読み込みボタンを出す", async () => {
     loadPlacePostsMock.mockRejectedValue(new Error("no relay reachable"));
     const { container } = render(<PlaceDetail place={DEFINITION} />);
     expect(await screen.findByText(/写真を読み込めませんでした/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "もう一度読み込む" })).toBeInTheDocument();
-    // 失敗時も骨組みと予約箱で高さを確保する（下が動かない）
-    expect(container.querySelector(".place-gauge")).not.toBeNull();
-    expect(container.querySelector(".feed-reserve")).not.toBeNull();
+    // 失敗時は骨組み（ゲージの箱・写真領域の予約箱）を残さず、失敗表示の
+    // 箱に切り替える（高さは読み込み中の実測で確保する。スライス25）
+    expect(container.querySelectorAll(".skel")).toHaveLength(0);
+    expect(container.querySelector(".place-gauge")).toBeNull();
+    expect(container.querySelector(".feed-reserve")).toBeNull();
+    expect(container.querySelector(".place-detail-error")).not.toBeNull();
   });
 
   it("再読み込みボタンで取得を再実行し、成功すれば写真を出す", async () => {
