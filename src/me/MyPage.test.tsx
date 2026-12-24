@@ -1,9 +1,9 @@
 // MyPage の鍵の状態表示・鍵の操作・表示名の編集・自分の投稿一覧を検証する。
 // 取得層（browse/own-feed）と表示名まわり（browse/profiles）はモックし、
 // 鍵は実 keys.ts（localStorage）を使う。
-const { loadOwnPostsMock, loadAuthorNamesMock, saveDisplayNameMock } = vi.hoisted(() => ({
+const { loadOwnPostsMock, loadOwnDisplayNameMock, saveDisplayNameMock } = vi.hoisted(() => ({
   loadOwnPostsMock: vi.fn(),
-  loadAuthorNamesMock: vi.fn(),
+  loadOwnDisplayNameMock: vi.fn(),
   saveDisplayNameMock: vi.fn(),
 }));
 
@@ -12,7 +12,7 @@ vi.mock("../browse/own-feed.ts", () => ({
 }));
 
 vi.mock("../browse/profiles.ts", () => ({
-  loadAuthorNames: loadAuthorNamesMock,
+  loadOwnDisplayName: loadOwnDisplayNameMock,
   saveDisplayName: saveDisplayNameMock,
 }));
 
@@ -73,8 +73,8 @@ describe("MyPage", () => {
     clearNip07();
     loadOwnPostsMock.mockReset();
     loadOwnPostsMock.mockResolvedValue([]);
-    loadAuthorNamesMock.mockReset();
-    loadAuthorNamesMock.mockResolvedValue(new Map());
+    loadOwnDisplayNameMock.mockReset();
+    loadOwnDisplayNameMock.mockResolvedValue(null);
     saveDisplayNameMock.mockReset();
     saveDisplayNameMock.mockResolvedValue(undefined);
   });
@@ -113,11 +113,11 @@ describe("MyPage", () => {
 
   it("kind:0 に自分の名前があれば、公開鍵と併せて表示名を出す", async () => {
     storeLocalKey();
-    loadAuthorNamesMock.mockResolvedValue(new Map([[FIXED_PUBKEY, "まぼろし太郎"]]));
+    loadOwnDisplayNameMock.mockResolvedValue("まぼろし太郎");
     render(<MyPage />);
     expect(await screen.findByText("あなたの表示名")).toBeInTheDocument();
     expect(screen.getByText("まぼろし太郎")).toBeInTheDocument();
-    expect(loadAuthorNamesMock).toHaveBeenCalledWith([FIXED_PUBKEY]);
+    expect(loadOwnDisplayNameMock).toHaveBeenCalledWith(FIXED_PUBKEY);
   });
 
   it("自分の名前が引けなければ表示名は出さない（公開鍵だけ出す）", async () => {
@@ -129,7 +129,7 @@ describe("MyPage", () => {
 
   it("表示名の編集欄の初期値は、現在の名前になる", async () => {
     storeLocalKey();
-    loadAuthorNamesMock.mockResolvedValue(new Map([[FIXED_PUBKEY, "まぼろし太郎"]]));
+    loadOwnDisplayNameMock.mockResolvedValue("まぼろし太郎");
     render(<MyPage />);
     const input = await screen.findByLabelText("表示名を設定する");
     // 初期値は名前の取得が終わってから入るため、入るまで待ってから検証する
@@ -141,7 +141,7 @@ describe("MyPage", () => {
 
   it("表示名を保存すると saveDisplayName が呼ばれ、成功表示とともに画面の表示名が更新される", async () => {
     storeLocalKey();
-    loadAuthorNamesMock.mockResolvedValue(new Map([[FIXED_PUBKEY, "まぼろし太郎"]]));
+    loadOwnDisplayNameMock.mockResolvedValue("まぼろし太郎");
     render(<MyPage />);
     const input = await screen.findByLabelText("表示名を設定する");
     fireEvent.change(input, { target: { value: "まぼろし花子" } });
@@ -167,7 +167,7 @@ describe("MyPage", () => {
 
   it("空の名前（空白だけも含む）では保存ボタンが無効で、その旨が出る", async () => {
     storeLocalKey();
-    loadAuthorNamesMock.mockResolvedValue(new Map([[FIXED_PUBKEY, "まぼろし太郎"]]));
+    loadOwnDisplayNameMock.mockResolvedValue("まぼろし太郎");
     render(<MyPage />);
     const input = await screen.findByLabelText("表示名を設定する");
     fireEvent.change(input, { target: { value: "   " } });
@@ -231,6 +231,25 @@ describe("MyPage", () => {
     expect(await screen.findByText(/このブラウザに保存されている鍵（ローカル鍵）で投稿します/)).toBeInTheDocument();
     expect(screen.getByLabelText("あなたの公開鍵（npub）")).toHaveValue(FIXED_NPUB);
     expect(loadOwnPostsMock).toHaveBeenCalledWith(FIXED_PUBKEY);
+  });
+
+  // スライス39の回帰: 未鍵の状態で既存の nsec を取り込んだら、再読み込み
+  // しなくても、その鍵の表示名が自動で表示と編集欄に反映される。
+  it("未鍵の状態で nsec を取り込むと、その鍵の表示名が自動で反映される", async () => {
+    loadOwnDisplayNameMock.mockImplementation(async (pubkey: string) =>
+      pubkey === FIXED_PUBKEY ? "まぼろし太郎" : null,
+    );
+    render(<MyPage />);
+    const textarea = await screen.findByLabelText("すでに鍵（nsec）を持っている場合");
+    fireEvent.change(textarea, { target: { value: FIXED_NSEC } });
+    fireEvent.click(screen.getByRole("button", { name: "nsec を取り込む" }));
+    expect(await screen.findByText("あなたの表示名")).toBeInTheDocument();
+    expect(screen.getByText("まぼろし太郎")).toBeInTheDocument();
+    const input = screen.getByLabelText("表示名を設定する");
+    await waitFor(() => {
+      expect(input).toHaveValue("まぼろし太郎");
+    });
+    expect(loadOwnDisplayNameMock).toHaveBeenCalledWith(FIXED_PUBKEY);
   });
 
   it("鍵を作り直すと二段階確認のうえで npub が変わる", async () => {
@@ -300,6 +319,30 @@ describe("MyPage", () => {
     await vi.waitFor(() => {
       expect(loadOwnPostsMock).toHaveBeenCalledWith(OTHER_PUBKEY);
     });
+  });
+
+  // スライス39の回帰: 既存の鍵がある状態で別の nsec を取り込んだら、
+  // 再読み込みしなくても、表示名が取り込んだ鍵のものに切り替わる。
+  it("既存の鍵がある状態で別の nsec を取り込むと、表示名も取り込んだ鍵のものに切り替わる", async () => {
+    storeLocalKey();
+    loadOwnDisplayNameMock.mockImplementation(async (pubkey: string) =>
+      pubkey === OTHER_PUBKEY ? "まぼろし花子" : pubkey === FIXED_PUBKEY ? "まぼろし太郎" : null,
+    );
+    render(<MyPage />);
+    // 取り込み前は前の鍵の名前が出ている。
+    expect(await screen.findByText("まぼろし太郎")).toBeInTheDocument();
+    const textarea = screen.getByLabelText("すでに鍵（nsec）を持っている場合");
+    fireEvent.change(textarea, { target: { value: OTHER_NSEC } });
+    fireEvent.click(screen.getByRole("button", { name: "nsec を取り込む" }));
+    fireEvent.click(await screen.findByRole("button", { name: "本当に取り込む" }));
+    // 取り込んだ鍵の名前が、その場で表示と編集欄に反映される。
+    expect(await screen.findByText("まぼろし花子")).toBeInTheDocument();
+    expect(screen.queryByText("まぼろし太郎")).not.toBeInTheDocument();
+    const input = screen.getByLabelText("表示名を設定する");
+    await waitFor(() => {
+      expect(input).toHaveValue("まぼろし花子");
+    });
+    expect(loadOwnDisplayNameMock).toHaveBeenCalledWith(OTHER_PUBKEY);
   });
 
   it("nsec 取り込みの確認でやめると、鍵は切り替わらない", async () => {

@@ -168,12 +168,37 @@ export function resolveLatestProfileContent(
  * 自分の最新の kind:0 の content をリレーから取得する。
  * 取得には全リレーの EOSE を待つ専用取得（fetchProfileEventsForSave）を使い、
  * 応答の遅いリレーの最新の kind:0 も土台に含める。
+ * 保存の土台（saveDisplayName）と、自分の表示名の読み取り（loadOwnDisplayName）が使う。
  * kind:0 がまだ無ければ null。取得失敗時は throw する（保存の土台なので、
- * 失敗を握って空として扱うと他の項目を消す事故になる）。
+ * 失敗を握って空として扱うと他の項目を消す事故になる。読み取り側の
+ * loadOwnDisplayName はこの throw を握って null に倒す）。
  */
 export async function loadOwnProfileContent(pubkey: string): Promise<string | null> {
   const events = await fetchProfileEventsForSave(pubkey);
   return resolveLatestProfileContent(events, pubkey);
+}
+
+/**
+ * 自分（指定 pubkey）の表示名を取得する。マイページの表示名欄が使う。
+ *
+ * 取得は保存の土台と同じ EOSE 待ちの専用取得（loadOwnProfileContent）を使う。
+ * 読み取り用の取得（loadAuthorNames、maxWait 4000ms・部分結果でも前へ進む）は、
+ * 応答の遅いリレーにしか無い kind:0 を取りこぼすことがある。表示名欄は鍵ごとに
+ * 一度しか取得しないため、取りこぼすと再読み込みするまで「名前なし」に確定して
+ * しまう（スライス39: 既存の nsec を取り込んでも表示名が自動で変わらない不具合）。
+ * フィードの著者名は部分結果でもよいので読み取り用のままにし、自分の名前だけを
+ * 確実に引く。
+ *
+ * 名前が無い・引けない場合は null を返す（呼び出し側は未設定の表示にする）。
+ * 読み取りなので、保存の土台（loadOwnProfileContent）と違って失敗は握って倒す。
+ */
+export async function loadOwnDisplayName(pubkey: string): Promise<string | null> {
+  try {
+    const content = await loadOwnProfileContent(pubkey);
+    return content === null ? null : parseProfileName(content);
+  } catch {
+    return null;
+  }
 }
 
 /**
