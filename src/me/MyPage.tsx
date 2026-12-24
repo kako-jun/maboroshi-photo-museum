@@ -432,7 +432,10 @@ function OwnPosts({ pubkey, reloadKey }: { pubkey: string; reloadKey: number }) 
             <img key={url} src={url} alt={post.caption || "自分の投稿した写真"} loading="lazy" />
           ))}
           {post.caption !== "" && <p className="feed-caption">{post.caption}</p>}
-          <p className="feed-meta">{post.dateLabel}</p>
+          <p className="feed-meta">
+            {post.dateLabel}
+            {post.takenLabel !== null && <> ／ {post.takenLabel}</>}
+          </p>
         </article>
       ))}
     </div>

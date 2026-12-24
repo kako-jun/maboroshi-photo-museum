@@ -61,6 +61,8 @@ function post(overrides: Partial<PhotoPost> = {}): PhotoPost {
     dateLabel: "2026年12月24日 10:30",
     caption: "",
     imageUrls: ["https://example.com/a.jpg"],
+  takenDates: [null],
+  takenLabel: null,
     ...overrides,
   };
 }

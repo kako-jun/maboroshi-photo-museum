@@ -74,6 +74,36 @@ describe("buildPhotoPostTemplate", () => {
     expect(ev.tags).toContainEqual(["imeta", `url ${IMG1}`]);
   });
 
+  it("撮影日があれば imeta に taken を載せる（写真ごとに付けられる）", () => {
+    const ev = buildPhotoPostTemplate({
+      placeId: "daiei-kanazawa",
+      images: [
+        { url: IMG1, mime: "image/jpeg", date: "1995-05-01" },
+        { url: IMG2, date: "1998-10-31" },
+      ],
+    });
+    expect(ev.tags).toContainEqual(["imeta", `url ${IMG1}`, "m image/jpeg", "taken 1995-05-01"]);
+    expect(ev.tags).toContainEqual(["imeta", `url ${IMG2}`, "taken 1998-10-31"]);
+  });
+
+  it("撮影日が無ければ taken を載せない", () => {
+    const ev = buildPhotoPostTemplate({
+      placeId: "saigawa-pool",
+      images: [{ url: IMG1, mime: "image/jpeg" }],
+    });
+    expect(ev.tags).toContainEqual(["imeta", `url ${IMG1}`, "m image/jpeg"]);
+  });
+
+  it("不正な撮影日は保存しない（形式違い・存在しない日付）", () => {
+    for (const date of ["1995/05/01", "2023-02-29", "1995-05-01 12:00:00", ""]) {
+      const ev = buildPhotoPostTemplate({
+        placeId: "saigawa-pool",
+        images: [{ url: IMG1, date }],
+      });
+      expect(ev.tags).toContainEqual(["imeta", `url ${IMG1}`]);
+    }
+  });
+
   it("場所が空なら throw、写真が0枚なら throw", () => {
     expect(() => buildPhotoPostTemplate({ placeId: "", images: [{ url: IMG1 }] })).toThrow();
     expect(() => buildPhotoPostTemplate({ placeId: "  ", images: [{ url: IMG1 }] })).toThrow();

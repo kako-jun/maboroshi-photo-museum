@@ -1,5 +1,6 @@
 // イベントテンプレート構築の純粋関数。署名・送信はしない（keys / client の責務）。
 
+import { isValidPhotoDate } from "./photo-date.ts";
 import { buildAutoTags } from "./tags.ts";
 import type { EventTemplate } from "./types.ts";
 
@@ -51,6 +52,12 @@ export interface PostImage {
   url: string;
   /** MIME タイプ（例: "image/jpeg"）。分かれば imeta の m に載せる。 */
   mime?: string;
+  /**
+   * 撮影日（"YYYY-MM-DD"、時刻なし）。写真ごとに付く任意項目で、
+   * 正本形式で実在する日付のときだけ imeta の taken に載せる
+   * （不正な日付は保存しない。検証は photo-date.ts の isValidPhotoDate）。
+   */
+  date?: string;
 }
 
 /**
@@ -60,7 +67,8 @@ export interface PostImage {
  *   1. 自動付与タグ（buildAutoTags: t / client）
  *   2. ["place", "<場所ID>"]（必須。ひも付け規約の正本は docs/architecture.md）
  *   3. ["face", "<面ID>"]（面を指定した場合だけ）
- *   4. 写真ごとの imeta（NIP-92）: ["imeta", "url <URL>", "m <MIME>"?]
+ *   4. 写真ごとの imeta（NIP-92）: ["imeta", "url <URL>", "m <MIME>"?, "taken <撮影日>"?]
+ *      taken は撮影日（YYYY-MM-DD、時刻なし）がある写真だけに付く。
  *
  * content は一言（任意・前後の空白は除く）の後に写真 URL を1行ずつ並べる。
  * imeta が読めないクライアントでも本文の URL から写真が見えるようにするためで、
@@ -93,6 +101,9 @@ export function buildPhotoPostTemplate(input: {
     const imeta = ["imeta", `url ${image.url}`];
     if (image.mime !== undefined && image.mime !== "") {
       imeta.push(`m ${image.mime}`);
+    }
+    if (image.date !== undefined && isValidPhotoDate(image.date)) {
+      imeta.push(`taken ${image.date}`);
     }
     tags.push(imeta);
   }

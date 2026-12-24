@@ -331,7 +331,8 @@ a.card {
   margin-top: 0;
 }
 .post-select,
-.post-textarea {
+.post-textarea,
+.post-date-input {
   width: 100%;
   box-sizing: border-box;
   font-family: var(--sans);
@@ -341,6 +342,9 @@ a.card {
   border: 1.5px solid var(--line);
   border-radius: 8px;
   padding: 10px 12px;
+}
+.post-date-exif {
+  margin-top: 6px;
 }
 .post-textarea {
   line-height: 1.7;

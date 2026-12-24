@@ -21,6 +21,8 @@ const POST: PhotoPost = {
   dateLabel: "2026年12月24日 10:30",
   caption: "閉店した駅前食堂",
   imageUrls: ["https://example.com/shop.jpg"],
+  takenDates: [null],
+  takenLabel: null,
 };
 
 describe("PhotoFeed", () => {
@@ -67,5 +69,13 @@ describe("PhotoFeed", () => {
     expect(screen.getByText("閉店した駅前食堂")).toBeInTheDocument();
     expect(screen.getByText(/01234567…cdef/)).toBeInTheDocument();
     expect(screen.getByText(/2026年12月24日 10:30/)).toBeInTheDocument();
+  });
+
+  it("撮影日がある投稿はメタ行に撮影日も出す", async () => {
+    loadFeedPostsMock.mockResolvedValue([
+      { ...POST, takenDates: ["1995-05-01"], takenLabel: "撮影 1995年5月1日" },
+    ]);
+    render(<PhotoFeed />);
+    expect(await screen.findByText(/撮影 1995年5月1日/)).toBeInTheDocument();
   });
 });
