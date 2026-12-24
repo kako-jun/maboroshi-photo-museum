@@ -46,9 +46,12 @@ import { PLACES } from "../data/places.ts";
   </head>
   <body>
     <header class="hero">
-      <img src="/assets/top-shashinkan.webp" alt="架空の施設「まぼろし写真館」の建物（生成画像）" />
-      <div class="hero-body">
+      <div class="hero-visual">
+        <img src="/assets/top-shashinkan.webp" alt="架空の施設「まぼろし写真館」の建物（生成画像）" />
+        <div class="hero-scrim" aria-hidden="true"></div>
         <h1>まぼろし写真館</h1>
+      </div>
+      <div class="hero-body">
         <p class="purpose-lead">もう行けない場所の写真を集め、生成AIで蘇らせる。</p>
         <p class="purpose-sub">閉店した店、取り壊された建物、なくなった駅――みんなの写真が集まると、その場所がよみがえります。</p>
       </div>
@@ -105,9 +108,10 @@ import { PLACES } from "../data/places.ts";
 <style>
   /* ヒーロー（タイトル部分）は浮いたウィンドウにせず、画面端まで伸びる帯にする
      （スライス20、kako の指摘）。主画はページ最上部から画面幅いっぱいに置き、
-     館名＋目的はその下の帯の中に収める。帯の地はウィンドウと同じ濃青
-     グラデーションで、下端だけ白枠＋暗い輪郭で区切る。主画の下端は帯の地へ
-     グラデーションで溶かし、硬い境目を作らない（スライス30）。
+     館名は主画の下部に重ね（スライス42）、目的はその下の帯の中に収める。
+     帯の地はウィンドウと同じ濃青グラデーションで、下端だけ白枠＋暗い輪郭で
+     区切る。主画の下端は帯の地へグラデーションで溶かし、硬い境目を作らない
+     （スライス30）。
      ヒーロー内には非同期で差し替わる要素を置かない（静的コンテンツだけで
      完結させる。協力の総数は活動ログの要約行へ移した。スライス24）。 */
   .hero {
@@ -133,16 +137,49 @@ import { PLACES } from "../data/places.ts";
     -webkit-mask-image: linear-gradient(180deg, #000 68%, transparent 99%);
     mask-image: linear-gradient(180deg, #000 68%, transparent 99%);
   }
+  .hero-visual {
+    /* 館名を主画へ重ねるための位置基準（スライス42）。 */
+    position: relative;
+  }
+  .hero-scrim {
+    /* 重ねた館名の可読性の補助（スライス42）。紺を主画の上端から下端まで
+       全体にわたって少しずつ濃くする。途中に透明な平坦部や開始点を作ると
+       そこが青の境界線として見える（kako の指摘: 「青のはっきりした境界を
+       やめろ」）ので、変化は全高に分散させ、開始位置を目で追えないように
+       する。下端は主画と同じマスクで同期して溶かし、帯との間に段差を
+       作らない。 */
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      180deg,
+      rgba(5, 8, 28, 0) 0%,
+      rgba(5, 8, 28, 0.07) 30%,
+      rgba(5, 8, 28, 0.2) 55%,
+      rgba(5, 8, 28, 0.45) 78%,
+      rgba(5, 8, 28, 0.72) 100%
+    );
+    -webkit-mask-image: linear-gradient(180deg, #000 68%, transparent 99%);
+    mask-image: linear-gradient(180deg, #000 68%, transparent 99%);
+  }
   .hero-body {
-    /* 館名を主画へ寄せて上にずらす（スライス34）。 */
+    /* 帯には目的文だけを収める（館名は主画側へ重ねた。スライス42）。 */
     padding: 6px 16px 0;
   }
   .hero h1 {
+    /* 館名は主画の下部に重ねる（スライス42、ロゴ候補1の採用）。
+       白文字＋濃紺の影（硬いオフセット＋柔らかいグロー）で、絵の上でも
+       読めるようにする。 */
+    position: absolute;
+    left: 16px;
+    bottom: 10px;
     font-weight: 700;
     font-size: 30px;
     letter-spacing: 0.02em;
-    margin: 0 0 6px;
-    text-shadow: 2px 2px 0 #000;
+    margin: 0;
+    text-shadow:
+      2px 2px 0 rgba(4, 6, 20, 0.95),
+      0 0 14px rgba(4, 6, 20, 0.65);
   }
   .purpose-lead {
     font-size: 15.5px;
