@@ -1,7 +1,8 @@
 // 表示名（kind:0）の解決と保存を検証する。純粋関数（parseProfileName /
 // resolveProfileNames / applyAuthorNames / mergeProfileName /
 // resolveLatestProfileContent）は直接、合成（loadAuthorNames /
-// withAuthorNames / loadOwnProfileContent / saveDisplayName）は取得層
+// withAuthorNames / loadOwnProfileContent / loadOwnDisplayName /
+// saveDisplayName）は取得層
 // （nostr/client）と署名（nostr/keys）をモックして検証する。
 const { fetchProfileEventsMock, fetchProfileEventsForSaveMock, publishEventMock, signTemplateMock } =
   vi.hoisted(() => ({
@@ -27,6 +28,7 @@ import type { PhotoPost } from "./parse.ts";
 import {
   applyAuthorNames,
   loadAuthorNames,
+  loadOwnDisplayName,
   loadOwnProfileContent,
   mergeProfileName,
   parseProfileName,
@@ -291,6 +293,51 @@ describe("loadOwnProfileContent", () => {
   it("取得失敗時は throw する（空として扱わない）", async () => {
     fetchProfileEventsForSaveMock.mockRejectedValue(new Error("no relay reachable"));
     await expect(loadOwnProfileContent(PK_A)).rejects.toThrow("no relay reachable");
+  });
+});
+
+describe("loadOwnDisplayName", () => {
+  beforeEach(() => {
+    fetchProfileEventsMock.mockReset();
+    fetchProfileEventsForSaveMock.mockReset();
+  });
+
+  // スライス39の回帰: 自分の表示名は、読み取り用の取得（maxWait 4000・部分結果で
+  // 前へ進む）ではなく EOSE 待ちの専用取得で引く。応答の遅いリレーにしか無い
+  // kind:0 を取りこぼすと、取り込んだ鍵の名前が再読み込みまで反映されなかった。
+  it("EOSE 待ちの専用取得（fetchProfileEventsForSave）で自分の kind:0 を取り、名前を返す", async () => {
+    fetchProfileEventsForSaveMock.mockResolvedValue([profileEvent()]);
+    await expect(loadOwnDisplayName(PK_A)).resolves.toBe("まぼろし太郎");
+    expect(fetchProfileEventsForSaveMock).toHaveBeenCalledTimes(1);
+    expect(fetchProfileEventsForSaveMock).toHaveBeenCalledWith(PK_A);
+    // 読み取り用の取得は使わない（取りこぼしの原因になるため）。
+    expect(fetchProfileEventsMock).not.toHaveBeenCalled();
+  });
+
+  it("複数の kind:0 が届いたら最新のものの名前を返す", async () => {
+    fetchProfileEventsForSaveMock.mockResolvedValue([
+      profileEvent({ id: "new", created_at: 200, content: JSON.stringify({ name: "新しい" }) }),
+      profileEvent({ id: "old", created_at: 100, content: JSON.stringify({ name: "古い" }) }),
+    ]);
+    await expect(loadOwnDisplayName(PK_A)).resolves.toBe("新しい");
+  });
+
+  it("kind:0 が無ければ null", async () => {
+    fetchProfileEventsForSaveMock.mockResolvedValue([]);
+    await expect(loadOwnDisplayName(PK_A)).resolves.toBeNull();
+  });
+
+  it("最新の kind:0 に名前が無ければ null（古い名前には戻らない）", async () => {
+    fetchProfileEventsForSaveMock.mockResolvedValue([
+      profileEvent({ id: "new", created_at: 200, content: JSON.stringify({ about: "自己紹介" }) }),
+      profileEvent({ id: "old", created_at: 100, content: JSON.stringify({ name: "古い" }) }),
+    ]);
+    await expect(loadOwnDisplayName(PK_A)).resolves.toBeNull();
+  });
+
+  it("取得に失敗しても throw せず null を返す（読み取りなので未設定に倒す）", async () => {
+    fetchProfileEventsForSaveMock.mockRejectedValue(new Error("no relay reachable"));
+    await expect(loadOwnDisplayName(PK_A)).resolves.toBeNull();
   });
 });
 
