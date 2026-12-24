@@ -44,12 +44,14 @@ import { PLACES } from "../data/places.ts";
     />
   </head>
   <body>
-    <header class="hero win">
+    <header class="hero">
       <img src="/assets/top-shashinkan.webp" alt="架空の施設「まぼろし写真館」の建物（生成画像）" />
-      <h1>まぼろし写真館</h1>
-      <p class="purpose-lead">もう行けない場所の写真を集め、生成AIで蘇らせる。</p>
-      <p class="purpose-sub">閉店した店、取り壊された建物、なくなった駅――みんなの写真が集まると、その場所がよみがえります。</p>
-      <CoopStrip client:load />
+      <div class="hero-body">
+        <h1>まぼろし写真館</h1>
+        <p class="purpose-lead">もう行けない場所の写真を集め、生成AIで蘇らせる。</p>
+        <p class="purpose-sub">閉店した店、取り壊された建物、なくなった駅――みんなの写真が集まると、その場所がよみがえります。</p>
+        <CoopStrip client:load />
+      </div>
     </header>
 
     <div class="actions">
@@ -99,23 +101,29 @@ import { PLACES } from "../data/places.ts";
 </html>
 
 <style>
-  /* ヒーロー（ウィンドウの中に主画＋館名＋目的＋協力ストリップ）。
-     ウィンドウの体裁は global.css の .win、協力ストリップは .party。 */
+  /* ヒーロー（タイトル部分）は浮いたウィンドウにせず、画面端まで伸びる帯にする
+     （スライス20、kako の指摘）。主画はページ最上部から画面幅いっぱいに置き、
+     館名＋目的＋協力ストリップはその下の帯の中に収める。帯の地はウィンドウと
+     同じ濃青グラデーションで、下端だけ白枠＋暗い輪郭で区切る。
+     協力ストリップの体裁は global.css の .party。 */
   .hero {
-    margin: 16px 16px 4px;
-    padding: 14px;
+    background: linear-gradient(180deg, var(--win2), var(--win));
+    border-bottom: 3px solid #fff;
+    box-shadow: 0 3px 0 0 #05081c;
+    padding-bottom: 16px;
   }
   .hero img {
     width: 100%;
     display: block;
-    border: 2px solid rgba(255, 255, 255, 0.35);
-    border-radius: 8px;
+  }
+  .hero-body {
+    padding: 14px 16px 0;
   }
   .hero h1 {
     font-weight: 700;
     font-size: 30px;
     letter-spacing: 0.02em;
-    margin: 12px 0 8px;
+    margin: 0 0 8px;
     text-shadow: 2px 2px 0 #000;
   }
   .purpose-lead {
