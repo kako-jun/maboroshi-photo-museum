@@ -203,7 +203,7 @@ export default function AddPlaceForm({
           ピン（緯度,経度）: {formatPlaceLocationValue(pin.lat, pin.lng)}
           <button
             type="button"
-            className="post-secondary"
+            className="post-text-button"
             onClick={handlePinRemove}
             disabled={working}
           >

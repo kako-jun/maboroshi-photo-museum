@@ -139,7 +139,12 @@ describe("AddPlaceForm", () => {
   it("ピンを外すと、定義イベントに place-location は載らない", async () => {
     storeDummyKey();
     render(<AddPlaceForm initialPin={{ lat: 35.0, lng: 135.0 }} />);
-    fireEvent.click(screen.getByRole("button", { name: "ピンを外す" }));
+    // 「ピンを外す」は脇の操作なので、大きな副ボタンではなく小さな
+    // テキストリンク風ボタンで出す（スライス31）
+    const removeButton = screen.getByRole("button", { name: "ピンを外す" });
+    expect(removeButton).toHaveClass("post-text-button");
+    expect(removeButton).not.toHaveClass("post-secondary");
+    fireEvent.click(removeButton);
     expect(screen.getByText("ピッカー: ピンなし")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("場所の名前"), {
       target: { value: "旧・山田商店" },

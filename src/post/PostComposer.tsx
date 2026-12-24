@@ -940,7 +940,7 @@ export default function PostComposer() {
               ピン（緯度,経度）: {formatPlaceLocationValue(placePin.lat, placePin.lng)}
               <button
                 type="button"
-                className="post-secondary"
+                className="post-text-button"
                 onClick={() => setPlacePin(null)}
                 disabled={working}
               >
