@@ -270,3 +270,58 @@ describe("loadAllPlacePosts", () => {
     expect(byPlace.get("saigawa-pool")?.posts[0]?.authorLabel).toBe("まぼろし太郎");
   });
 });
+
+describe("loadAllPlacePostsShared", () => {
+  // 共有はモジュール内の状態なので、テストごとにモジュールを読み直して初期化する。
+  let loadAllPlacePostsShared: typeof import("./place-feed.ts").loadAllPlacePostsShared;
+
+  beforeEach(async () => {
+    fetchTaggedEventsMock.mockReset();
+    fetchProfileEventsMock.mockReset();
+    fetchProfileEventsMock.mockResolvedValue([]);
+    vi.resetModules();
+    ({ loadAllPlacePostsShared } = await import("./place-feed.ts"));
+  });
+
+  it("複数回呼んでも取得は1回だけで、同じ結果を返す（Promise 共有）", async () => {
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: "daiei-1",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "daiei-kanazawa"],
+          ["face", "north"],
+        ],
+      }),
+    ]);
+    const first = loadAllPlacePostsShared();
+    const second = loadAllPlacePostsShared();
+    expect(second).toBe(first);
+    const [a, b] = await Promise.all([first, second]);
+    expect(b).toBe(a);
+    expect(a.get("daiei-kanazawa")?.posts.map((p) => p.id)).toEqual(["daiei-1"]);
+    expect(fetchTaggedEventsMock).toHaveBeenCalledTimes(1);
+    // 解決した後も共有が保たれ、再取得は走らない
+    const third = await loadAllPlacePostsShared();
+    expect(third).toBe(a);
+    expect(fetchTaggedEventsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("取得が失敗したら共有を破棄し、次回の呼び出しで再取得する", async () => {
+    fetchTaggedEventsMock.mockRejectedValueOnce(new Error("no relay reachable"));
+    await expect(loadAllPlacePostsShared()).rejects.toThrow("no relay reachable");
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: "pool-1",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "saigawa-pool"],
+          ["face", "poolside"],
+        ],
+      }),
+    ]);
+    const byPlace = await loadAllPlacePostsShared();
+    expect(fetchTaggedEventsMock).toHaveBeenCalledTimes(2);
+    expect(byPlace.get("saigawa-pool")?.posts.map((p) => p.id)).toEqual(["pool-1"]);
+  });
+});
