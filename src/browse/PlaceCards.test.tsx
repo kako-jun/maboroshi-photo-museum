@@ -56,7 +56,7 @@ describe("PlaceCards", () => {
     // ダイエーは全8面が未充足
     expect(await screen.findByText("あと8面")).toBeInTheDocument();
     expect(screen.getAllByText("復元ゲージ 0%")).toHaveLength(PLACES.length);
-    expect(screen.getByText(/1998年閉店 ／ 写真 0枚/)).toBeInTheDocument();
+    expect(screen.getByText(/1981年開店・2005年閉店 ／ 写真 0枚/)).toBeInTheDocument();
     // どこも蘇っていないので「蘇った場所」の見出しは出ない
     expect(screen.queryByText("蘇った場所")).not.toBeInTheDocument();
     // カードは場所ページへのリンク
@@ -74,7 +74,7 @@ describe("PlaceCards", () => {
     render(<PlaceCards places={PLACES} />);
     expect(await screen.findByText("復元ゲージ 12%")).toBeInTheDocument();
     expect(screen.getByText("あと7面")).toBeInTheDocument();
-    expect(screen.getByText(/1998年閉店 ／ 写真 1枚/)).toBeInTheDocument();
+    expect(screen.getByText(/1981年開店・2005年閉店 ／ 写真 1枚/)).toBeInTheDocument();
   });
 
   it("全ての面が埋まった場所は「蘇った場所」に分けて出す", async () => {
