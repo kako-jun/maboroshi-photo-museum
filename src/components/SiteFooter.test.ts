@@ -10,9 +10,11 @@ import placeIndexSrc from "../pages/place/index.astro?raw";
 import placeDetailSrc from "../pages/place/[id].astro?raw";
 
 // スライス33: フッタのカウンタとバージョンを、他のアプリ（theo-hayami /
-// hanoba）と同じ作法で固定する。.astro の frontmatter は vitest で直接
-// 実行できないため、hanoba の SiteFooter.test.ts と同じくソース文字列で
-// 検証する（このリポには @types/node が無いため、?raw インポートで読む）。
+// hanoba）と同じ作法で固定する。スライス36: カウンタの「○人が訪れた」と
+// いう文言（theo-hayami と同じ）もここで固定する。.astro の frontmatter は
+// vitest で直接実行できないため、hanoba の SiteFooter.test.ts と同じく
+// ソース文字列で検証する（このリポには @types/node が無いため、
+// ?raw インポートで読む）。
 
 const PAGES: Array<[string, string]> = [
   ["トップ", indexSrc],
@@ -31,6 +33,18 @@ describe("SiteFooter（スライス33）", () => {
     expect(footerSrc).toContain("id={NOSTALGIC_COUNTER_ID}");
     expect(footerSrc).toContain('type="total"');
     expect(footerSrc).toContain('format="text"');
+  });
+
+  it("カウンタには「○人が訪れた」の文言が付く（スライス36）", () => {
+    // frontmatter のコメントではなく、<footer> のマークアップ自体を検証する。
+    const body = footerSrc.slice(footerSrc.indexOf("<footer"));
+    const counterStart = body.indexOf("<nostalgic-counter");
+    const counterEnd = body.indexOf("</nostalgic-counter>");
+    expect(counterStart).toBeGreaterThanOrEqual(0);
+    expect(counterEnd).toBeGreaterThan(counterStart);
+    // 数字（カウンタ部品）の直後に「人が訪れた」が続く。前置きのラベルは付けない。
+    expect(body.indexOf("人が訪れた", counterEnd)).toBeGreaterThan(counterEnd);
+    expect(body).not.toContain("来館者");
   });
 
   it("読み込みは素の is:inline スクリプトタグ（visit.js）", () => {
