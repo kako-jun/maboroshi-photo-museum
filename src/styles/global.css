@@ -94,7 +94,7 @@ body::before {
   color: var(--gold);
 }
 
-/* ページ見出し（場所・探す・投稿・わたし・地図で共用）。 */
+/* ページ見出し（場所・探す・投稿・マイページ・地図で共用）。 */
 .place-head,
 .map-head {
   margin: 20px 16px 14px;

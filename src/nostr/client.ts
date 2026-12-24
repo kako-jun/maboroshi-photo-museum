@@ -70,7 +70,7 @@ export async function fetchTaggedEvents(limit = 60): Promise<NostrEvent[]> {
 /**
  * 自分（指定 pubkey）の、まぼろし写真館タグ付き kind:1 イベントを取得する。
  * フィルタは { kinds: [1], "#t": [TAG_MABOROSHI], authors: [pubkey], limit } で、
- * わたしページの「自分の投稿」用。並び・失敗の扱いは fetchTaggedEvents と同じ。
+ * マイページの「自分の投稿」用。並び・失敗の扱いは fetchTaggedEvents と同じ。
  */
 export async function fetchOwnEvents(pubkey: string, limit = 60): Promise<NostrEvent[]> {
   return queryEvents(RELAYS, { kinds: [1], "#t": [TAG_MABOROSHI], authors: [pubkey], limit });
