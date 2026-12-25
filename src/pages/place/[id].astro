@@ -1,5 +1,7 @@
 ---
 import "../../styles/global.css";
+import TabSwipe from "../../components/TabSwipe.astro";
+import TabSwipeHead from "../../components/TabSwipeHead.astro";
 import PlaceDetail from "../../browse/PlaceDetail.tsx";
 import { PLACES, type Place } from "../../data/places.ts";
 
@@ -51,6 +53,7 @@ const { place } = Astro.props;
       property="og:image"
       content="https://maboroshi-photo-museum.llll-ll.com/assets/top-shashinkan.webp"
     />
+    <TabSwipeHead />
   </head>
   <body>
     <header class="place-head">
@@ -88,6 +91,7 @@ const { place } = Astro.props;
         マイページ
       </a>
     </nav>
+    <TabSwipe />
   </body>
 </html>
 

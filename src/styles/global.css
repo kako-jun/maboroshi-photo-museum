@@ -179,6 +179,26 @@ nav svg {
   display: block;
 }
 
+/* スワイプ遷移の「入り」の初期位置（スライス45）。遷移先では head の
+   インラインスクリプト（components/TabSwipeHead.astro）が <html> に
+   data-tab-enter を立て、ここで body と下部タブを画面外に先置きする。
+   src/nav/tab-swipe.ts の初期化が印を下ろし、WAAPI で滑り込ませる。
+   下部タブは初期化時に <html> 直下へ移されるため（body の transform に
+   固定位置を引っ張られないように）、ここの transform は通常時の
+   中央寄せ（translateX(-50%)）と組み合わせて書く。 */
+html[data-tab-enter="next"] body {
+  transform: translateX(100vw);
+}
+html[data-tab-enter="prev"] body {
+  transform: translateX(-100vw);
+}
+html[data-tab-enter="next"] nav {
+  transform: translateX(-50%) translateX(100vw);
+}
+html[data-tab-enter="prev"] nav {
+  transform: translateX(-50%) translateX(-100vw);
+}
+
 /* フッタ（トップページだけ、下部タブの上。スライス33、スライス37で
    トップだけに限定）。左に訪問カウンタ、
    右に版表示を置く小さな1行。カウンタが空でも版表示は右に残るよう、

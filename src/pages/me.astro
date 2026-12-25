@@ -1,5 +1,7 @@
 ---
 import "../styles/global.css";
+import TabSwipe from "../components/TabSwipe.astro";
+import TabSwipeHead from "../components/TabSwipeHead.astro";
 import MyPage from "../me/MyPage.tsx";
 
 // マイページ。自分の鍵の状態・鍵の操作と、自分の投稿の一覧は
@@ -34,6 +36,7 @@ import MyPage from "../me/MyPage.tsx";
       property="og:image"
       content="https://maboroshi-photo-museum.llll-ll.com/assets/top-shashinkan.webp"
     />
+    <TabSwipeHead />
   </head>
   <body>
     <header class="place-head">
@@ -66,6 +69,7 @@ import MyPage from "../me/MyPage.tsx";
         マイページ
       </a>
     </nav>
+    <TabSwipe />
   </body>
 </html>
 
