@@ -1,0 +1,40 @@
+---
+// スワイプ遷移の「入り」の事前準備（スライス45）。全タブ画面
+// （＋場所ページ）の <head> 内に同じ形で置く。
+//
+// 送り出し側が sessionStorage に残した方向を、body が描かれる前に
+// <html data-tab-enter> へ移す。global.css の規則がこの印を見て
+// body と下部タブの初期位置を画面外に決めるので、遷移先の画面が
+// 素の位置で一瞬見えてから滑り始める、という見え方はしない。
+// 印を下ろすのは src/nav/tab-swipe.ts の初期化（入りアニメーション
+// の開始と同時）。万一そちらが動かなかった場合に備え、印は
+// 一定時間で自動的に下ろす（画面外に出たままにはしない）。
+---
+
+<script is:inline>
+  try {
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      var raw = sessionStorage.getItem("maboroshi:tab-swipe-enter");
+      if (raw) {
+        var data = JSON.parse(raw);
+        if (
+          data &&
+          (data.dir === "next" || data.dir === "prev") &&
+          Date.now() - data.t < 10000
+        ) {
+          document.documentElement.dataset.tabEnter = data.dir;
+          window.setTimeout(function () {
+            if (document.documentElement.dataset.tabEnter) {
+              delete document.documentElement.dataset.tabEnter;
+              try {
+                sessionStorage.removeItem("maboroshi:tab-swipe-enter");
+              } catch (e) {}
+            }
+          }, 1600);
+        } else {
+          sessionStorage.removeItem("maboroshi:tab-swipe-enter");
+        }
+      }
+    }
+  } catch (e) {}
+</script>
