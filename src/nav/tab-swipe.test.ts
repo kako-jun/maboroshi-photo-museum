@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildPreviewScreen,
   isSwipeExcludedTarget,
-  parseEnterHandoff,
+  neighborPathsFor,
   swipeDirection,
   tabIndexForPath,
   targetPathForSwipe,
@@ -75,20 +76,21 @@ describe("targetPathForSwipe", () => {
   });
 });
 
-describe("parseEnterHandoff", () => {
-  const now = 1_700_000_000_000;
-
-  it("新しい引き継ぎは方向として読む", () => {
-    expect(parseEnterHandoff(JSON.stringify({ dir: "next", t: now - 500 }), now)).toBe("next");
-    expect(parseEnterHandoff(JSON.stringify({ dir: "prev", t: now }), now)).toBe("prev");
+describe("neighborPathsFor", () => {
+  it("両隣のパスを返す", () => {
+    expect(neighborPathsFor("/search/")).toEqual({ prev: "/map/", next: "/post/" });
   });
 
-  it("古い引き継ぎ・壊れた値は無効", () => {
-    expect(parseEnterHandoff(JSON.stringify({ dir: "next", t: now - 20_000 }), now)).toBeNull();
-    expect(parseEnterHandoff(JSON.stringify({ dir: "up", t: now }), now)).toBeNull();
-    expect(parseEnterHandoff(JSON.stringify({ dir: "next" }), now)).toBeNull();
-    expect(parseEnterHandoff("not-json", now)).toBeNull();
-    expect(parseEnterHandoff(null, now)).toBeNull();
+  it("端では無い側が null になる", () => {
+    expect(neighborPathsFor("/")).toEqual({ prev: null, next: "/map/" });
+    expect(neighborPathsFor("/me/")).toEqual({ prev: "/post/", next: null });
+  });
+
+  it("場所ページは「場所」タブの両隣", () => {
+    expect(neighborPathsFor("/place/kanazawa-daiei/")).toEqual({
+      prev: null,
+      next: "/map/",
+    });
   });
 });
 
@@ -103,9 +105,20 @@ describe("isSwipeExcludedTarget", () => {
     expect(isSwipeExcludedTarget(el)).toBe(false);
   });
 
-  it("Leaflet の操作面の上では発火させない", () => {
+  it("閲覧用の地図・小地図（Leaflet）の上でも発火する（スライス46）", () => {
     const el = build(
-      `<div class="leaflet-container"><div class="leaflet-pane" data-target></div></div>`,
+      `<div class="map-holder"><div class="map-canvas leaflet-container"><div class="leaflet-pane" data-target></div></div></div>`,
+    );
+    expect(isSwipeExcludedTarget(el)).toBe(false);
+    const mini = build(
+      `<div class="place-pin-holder"><div class="place-pin-map leaflet-container"><div class="leaflet-pane" data-target></div></div></div>`,
+    );
+    expect(isSwipeExcludedTarget(mini)).toBe(false);
+  });
+
+  it("ピンピッカー（編集用の地図）の上では発火させない", () => {
+    const el = build(
+      `<div class="post-pin-map leaflet-container"><div class="leaflet-pane" data-target></div></div>`,
     );
     expect(isSwipeExcludedTarget(el)).toBe(true);
   });
@@ -141,5 +154,72 @@ describe("isSwipeExcludedTarget", () => {
 
   it("対象が要素でなければ発火可として扱う", () => {
     expect(isSwipeExcludedTarget(null)).toBe(false);
+  });
+});
+
+describe("buildPreviewScreen", () => {
+  const html = `<!doctype html><html><head><title>地図から探す</title></head>
+    <body>
+      <header><h1>地図から探す</h1></header>
+      <main><p>本文</p><script type="module">console.log("island")</script></main>
+      <nav><a href="/">場所</a><a href="/map/">地図</a></nav>
+      <script>console.log("tail")</script>
+    </body></html>`;
+
+  it("body の中身（見出し・本文・下部タブ）を写す", () => {
+    const screen = buildPreviewScreen(html)!;
+    expect(screen).not.toBeNull();
+    expect(screen.classList.contains("tab-pager-screen")).toBe(true);
+    expect(screen.querySelector("h1")?.textContent).toBe("地図から探す");
+    expect(screen.querySelector("nav")).not.toBeNull();
+  });
+
+  it("スクリプトは全て除く（プレビューは静的にする）", () => {
+    const screen = buildPreviewScreen(html)!;
+    expect(screen.querySelectorAll("script")).toHaveLength(0);
+  });
+
+  it("head の中身は取り込まない", () => {
+    const screen = buildPreviewScreen(html)!;
+    expect(screen.querySelector("title")).toBeNull();
+  });
+
+  it("島（astro-island）は無力化し、SSR 済みの子要素だけを残す", () => {
+    const withIsland = `<!doctype html><html><head><title>地図から探す</title></head>
+    <body>
+      <main>
+        <astro-island uid="abc" component-url="/_astro/PlaceMap.js" component-export="default" props="{}" ssr client="load">
+          <div class="map-holder"><p>地図の見た目</p></div>
+        </astro-island>
+        <p>島の外の本文</p>
+      </main>
+    </body></html>`;
+    const screen = buildPreviewScreen(withIsland)!;
+    // 島の要素そのものは残らない（実 DOM に差し込んでも
+    // ハイドレーションして動き出すことがない）。
+    expect(screen.querySelector("astro-island")).toBeNull();
+    // SSR 済みの見た目と、島の外の内容はそのまま残る。
+    expect(screen.querySelector(".map-holder")?.textContent).toContain("地図の見た目");
+    expect(screen.textContent).toContain("島の外の本文");
+    // 置き換え先は通常のコンテナ（div）。
+    expect(screen.querySelector(".map-holder")?.parentElement?.tagName).toBe("DIV");
+  });
+
+  it("入れ子の島も無力化する", () => {
+    const nested = `<!doctype html><html><head><title>場所</title></head>
+    <body>
+      <div>
+        <astro-island uid="outer" component-url="/_astro/Outer.js" props="{}" ssr client="load">
+          <section>
+            <astro-island uid="inner" component-url="/_astro/Inner.js" props="{}" ssr client="load">
+              <span>内側の見た目</span>
+            </astro-island>
+          </section>
+        </astro-island>
+      </div>
+    </body></html>`;
+    const screen = buildPreviewScreen(nested)!;
+    expect(screen.querySelector("astro-island")).toBeNull();
+    expect(screen.textContent).toContain("内側の見た目");
   });
 });
