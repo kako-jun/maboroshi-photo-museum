@@ -11,6 +11,10 @@
 //     head のインラインスクリプト（components/TabSwipeHead.astro）が
 //     <html data-tab-enter> を立てて CSS で初期位置（画面外）を先に
 //     決め、このモジュールが WAAPI で滑り込ませる。
+//   - 動きを減らす設定（prefers-reduced-motion）では送り出し・入り
+//     とも滑らせず即遷移し、引き継ぎは書かない。引き継ぎは必ず
+//     消費・掃除するのが作法で、残っていた保存値は遷移先の head
+//     スクリプトが（この設定のときも）消す。
 //   - 下部タブ（nav）は body の中にあると、body の transform に
 //     引っ張られて固定位置が文書基準に化ける（transform が固定要素の
 //     基準箱になるため）。そのため初期化時に nav を <html> 直下へ
@@ -173,11 +177,6 @@ function navigateWithSlide(dir: SwipeDirection, targetPath: string): void {
   // スワイプの終端がリンクの上だと、touchend の直後に click が飛んで
   // リンク先へも遷移しかねない。送り出し中に出る click は1回だけ止める。
   suppressClickUntil = Date.now() + 1000;
-  try {
-    sessionStorage.setItem(ENTER_STORAGE_KEY, JSON.stringify({ dir, t: Date.now() }));
-  } catch {
-    // 保存できなくても遷移はする（入りアニメーションが付かないだけ）。
-  }
   const go = () => {
     try {
       window.location.href = targetPath;
@@ -186,8 +185,17 @@ function navigateWithSlide(dir: SwipeDirection, targetPath: string): void {
     }
   };
   if (prefersReducedMotion()) {
+    // 動きを減らす設定では滑らせず即遷移する。引き継ぎは書かない
+    // （遷移先では入りアニメーションをしないため消費されずに残る。
+    // 引き継ぎは必ず消費・掃除するのが作法で、遷移先の head スクリプト
+    // も掃除はするが、書かないのが本筋）。
     go();
     return;
+  }
+  try {
+    sessionStorage.setItem(ENTER_STORAGE_KEY, JSON.stringify({ dir, t: Date.now() }));
+  } catch {
+    // 保存できなくても遷移はする（入りアニメーションが付かないだけ）。
   }
   const toX = dir === "next" ? "-100vw" : "100vw";
   const bodyAnim = slide(document.body, "translateX(0px)", `translateX(${toX})`, EXIT_DURATION_MS, EXIT_EASING);

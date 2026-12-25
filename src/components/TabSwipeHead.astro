@@ -9,13 +9,20 @@
 // 印を下ろすのは src/nav/tab-swipe.ts の初期化（入りアニメーション
 // の開始と同時）。万一そちらが動かなかった場合に備え、印は
 // 一定時間で自動的に下ろす（画面外に出たままにはしない）。
+//
+// 引き継ぎは必ず消費・掃除するのが作法: 動きを減らす設定
+// （prefers-reduced-motion）のときは印を立てないが、残っていた
+// 保存値はここで消す（消さずに置くと、設定を切り替えた後の通常の
+// 遷移で古い方向が誤って効いてしまう）。
 ---
 
 <script is:inline>
   try {
-    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      var raw = sessionStorage.getItem("maboroshi:tab-swipe-enter");
-      if (raw) {
+    var raw = sessionStorage.getItem("maboroshi:tab-swipe-enter");
+    if (raw) {
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        sessionStorage.removeItem("maboroshi:tab-swipe-enter");
+      } else {
         var data = JSON.parse(raw);
         if (
           data &&
