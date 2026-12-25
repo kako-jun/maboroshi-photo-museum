@@ -1,46 +1,51 @@
-// 下部タブの左右スワイプ切り替え（スライス45）。
+// 下部タブの左右スワイプ切り替え（スライス46でページャー式に作り直し）。
 //
 // 画面を左右にスワイプしたら、下部タブの並び順（場所／地図／探す／
-// 投稿する／マイページ）に隣の画面へ滑らかに切り替える。通常のページ
-// 遷移（MPA）の範囲で実現し、Astro の ClientRouter のような大きな
-// 構造変更はしない:
+// 投稿する／マイページ）に隣の画面へ切り替える。スライス45は
+// 「ジェスチャが終わってから送り出し・入りのアニメーションを再生する」
+// 方式で、kako の実機で (1) 地図の上で効かない (2) スワイプ中に隣が
+// 見えない、と不評だった。スライス46はページャー式にする:
 //
-//   - 送り出し: スワイプが確定したら、現画面（body と下部タブ）を
-//     進む方向へ WAAPI で滑らせてから通常遷移する。
-//   - 入り: 遷移の方向は sessionStorage で引き継ぎ、遷移先では
-//     head のインラインスクリプト（components/TabSwipeHead.astro）が
-//     <html data-tab-enter> を立てて CSS で初期位置（画面外）を先に
-//     決め、このモジュールが WAAPI で滑り込ませる。
-//   - 動きを減らす設定（prefers-reduced-motion）では送り出し・入り
-//     とも滑らせず即遷移し、引き継ぎは書かない。引き継ぎは必ず
-//     消費・掃除するのが作法で、残っていた保存値は遷移先の head
-//     スクリプトが（この設定のときも）消す。
+//   - 指の横移動に追随して現画面（body と下部タブ）が動き、進む方向の
+//     隣タブの内容が横から見え始める。離した位置が閾値を超えていれば
+//     そのまま滑り切って通常遷移し、超えていなければ両方戻る。
+//   - 隣の内容は、事前取得（アイドル時／タッチ開始時）した隣タブ画面の
+//     HTML からスクリプトを除いた静的プレビュー。プレビューは操作
+//     できなくてよい（切り替えが確定したら通常遷移で本物を開く）。
+//     遷移先では入りのアニメーションを再生しない＝プレビューの最終
+//     位置と地続きに見える。スライス45の入り引き継ぎ（sessionStorage）
+//     は廃止した。
+//   - 地図（PlaceMap）・小地図（PlaceMiniMap）の上でも発火する。
+//     touch-action はページ側を pan-y 基本にする（global.css）:
+//     縦はブラウザがスクロールし（横取りしない）、横は JS が受ける。
+//     地図の協調ジェスチャ（スライス32: 1本指はページ側、2本指で
+//     地図をパン・ピンチ、ヒント表示）はそのまま効く。2本目の指が
+//     触れたらページャーは追随を取り消して両方戻す。
+//   - 発火除外は編集面だけ: ピンピッカー（.post-pin-map）、入力欄・
+//     テキストエリア・セレクト・編集可能要素、横スクロールできる要素。
 //   - 下部タブ（nav）は body の中にあると、body の transform に
 //     引っ張られて固定位置が文書基準に化ける（transform が固定要素の
 //     基準箱になるため）。そのため初期化時に nav を <html> 直下へ
 //     移し、ビューポート基準のまま body とは独立に滑らせる。
 //     nav のスタイルは要素セレクタ（nav / nav a）だけなので、親を
 //     移しても見た目は変わらない。
-//
-// 発火条件は「横が明らかに勝るジェスチャ」だけ: 横移動 64px 以上、
-// かつ横移動が縦移動の 1.5 倍超。縦スクロールには一切干渉しない
-// （preventDefault はしない）。次の上では発火させない:
-//   - Leaflet の操作面（.leaflet-container: 地図・小地図・ピンピッカー）
-//   - 入力欄・テキストエリア・セレクト・編集可能要素
-//   - 横スクロールできる要素（横にスクロール余地があるもの）
+//   - 動きを減らす設定（prefers-reduced-motion）では追随も滑りも
+//     せず、離した位置の判定だけで即遷移する。
 
 export const TAB_PATHS = ["/", "/map/", "/search/", "/post/", "/me/"] as const;
 
+/** 離した位置がこの横移動（px）を超えていれば切り替えを確定する。 */
 export const SWIPE_MIN_X_PX = 64;
+/** 確定判定で、横移動が縦移動のこの倍数を超えていることも求める。 */
 export const SWIPE_DOMINANCE_RATIO = 1.5;
+/** 追随を始める横移動（px）。横の優位が確定するまでは横取りしない。 */
+export const DRAG_LOCK_MIN_PX = 12;
 
-export const ENTER_STORAGE_KEY = "maboroshi:tab-swipe-enter";
-export const ENTER_MAX_AGE_MS = 10_000;
-
-const EXIT_DURATION_MS = 220;
-const ENTER_DURATION_MS = 300;
-const EXIT_EASING = "cubic-bezier(0.3, 0.7, 0.4, 1)";
-const ENTER_EASING = "cubic-bezier(0.22, 0.8, 0.26, 1)";
+const COMMIT_BASE_DURATION_MS = 240;
+const CANCEL_DURATION_MS = 180;
+const SLIDE_EASING = "cubic-bezier(0.3, 0.7, 0.4, 1)";
+/** 端で隣が無い方向へ引いたときの抵抗（指の動きに対する倍率）。 */
+const EDGE_RESISTANCE = 0.35;
 
 export type SwipeDirection = "next" | "prev";
 
@@ -55,7 +60,8 @@ export function tabIndexForPath(pathname: string): number {
   return -1;
 }
 
-/** スワイプの移動量から進む方向を決める。閾値に届かなければ null。 */
+/** スワイプの移動量から進む方向を決める。閾値に届かなければ null。
+ *  ページャーでは「離した位置」の確定判定に使う。 */
 export function swipeDirection(dx: number, dy: number): SwipeDirection | null {
   const absX = Math.abs(dx);
   const absY = Math.abs(dy);
@@ -74,24 +80,24 @@ export function targetPathForSwipe(pathname: string, dir: SwipeDirection): strin
   return TAB_PATHS[next] ?? null;
 }
 
-/** sessionStorage に残した入り方向の引き継ぎを解釈する。
- *  壊れた値・古い値は null（引き継ぎなし）。 */
-export function parseEnterHandoff(raw: string | null, now: number): SwipeDirection | null {
-  if (!raw) return null;
-  try {
-    const data = JSON.parse(raw) as { dir?: unknown; t?: unknown };
-    if (data.dir !== "next" && data.dir !== "prev") return null;
-    if (typeof data.t !== "number" || now - data.t > ENTER_MAX_AGE_MS) return null;
-    return data.dir;
-  } catch {
-    return null;
-  }
+/** 現在のパスの両隣（事前取得とプレビューの対象）。端は null。 */
+export function neighborPathsFor(pathname: string): {
+  prev: string | null;
+  next: string | null;
+} {
+  return {
+    prev: targetPathForSwipe(pathname, "prev"),
+    next: targetPathForSwipe(pathname, "next"),
+  };
 }
 
-/** この要素の上から始まったスワイプでは発火させない、という判定。 */
+/** この要素の上から始まったスワイプでは発火させない、という判定。
+ *  除外は編集面だけ: ピンピッカー（投稿・場所追加・場所編集の地図）、
+ *  入力欄まわり、横スクロールする要素。閲覧用の地図・小地図
+ *  （PlaceMap / PlaceMiniMap）は除外しない（スライス46）。 */
 export function isSwipeExcludedTarget(target: EventTarget | null): boolean {
   if (typeof document === "undefined" || !(target instanceof Element)) return false;
-  if (target.closest(".leaflet-container")) return true;
+  if (target.closest(".post-pin-map")) return true;
   if (target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) {
     return true;
   }
@@ -110,6 +116,33 @@ export function isSwipeExcludedTarget(target: EventTarget | null): boolean {
   return false;
 }
 
+/** 取得した画面の HTML から、静的プレビューの画面（.tab-pager-screen）
+ *  を組み立てる。スクリプトは全て除く（プレビューは操作不可の見た目
+ *  だけ）。解釈できなければ null。 */
+export function buildPreviewScreen(html: string): HTMLElement | null {
+  if (typeof DOMParser === "undefined") return null;
+  let parsed: Document;
+  try {
+    parsed = new DOMParser().parseFromString(html, "text/html");
+  } catch {
+    return null;
+  }
+  const sourceBody = parsed.body;
+  if (!sourceBody) return null;
+  const screen = document.createElement("div");
+  screen.className = "tab-pager-screen";
+  screen.setAttribute("aria-hidden", "true");
+  for (const node of Array.from(sourceBody.childNodes)) {
+    if (node instanceof Element && node.tagName === "SCRIPT") continue;
+    screen.appendChild(document.importNode(node, true));
+  }
+  // 入れ子になったスクリプト（島の断片など）も残さない。
+  for (const script of Array.from(screen.querySelectorAll("script"))) {
+    script.remove();
+  }
+  return screen;
+}
+
 function prefersReducedMotion(): boolean {
   try {
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -118,126 +151,288 @@ function prefersReducedMotion(): boolean {
   }
 }
 
-function slide(el: HTMLElement, from: string, to: string, duration: number, easing: string) {
+function animateTransform(
+  el: HTMLElement,
+  from: string,
+  to: string,
+  duration: number,
+): Animation | null {
   if (typeof el.animate !== "function") return null;
   try {
-    return el.animate([{ transform: from }, { transform: to }], { duration, easing });
+    return el.animate([{ transform: from }, { transform: to }], {
+      duration,
+      easing: SLIDE_EASING,
+      fill: "forwards",
+    });
   } catch {
     return null;
   }
 }
 
-function readStoredEnterDirection(): SwipeDirection | null {
-  try {
-    return parseEnterHandoff(sessionStorage.getItem(ENTER_STORAGE_KEY), Date.now());
-  } catch {
-    return null;
+// ---- 隣画面の事前取得 ------------------------------------------------------
+
+const previewCache = new Map<string, HTMLElement>();
+const prefetchInFlight = new Set<string>();
+let prefetchScheduled = false;
+
+function prefetchNeighbors(): void {
+  if (typeof fetch !== "function") return;
+  const { prev, next } = neighborPathsFor(window.location.pathname);
+  for (const path of [prev, next]) {
+    if (!path || previewCache.has(path) || prefetchInFlight.has(path)) continue;
+    prefetchInFlight.add(path);
+    fetch(path, { credentials: "same-origin" })
+      .then((res) => (res.ok ? res.text() : null))
+      .then((html) => {
+        if (!html) return;
+        const screen = buildPreviewScreen(html);
+        if (screen) previewCache.set(path, screen);
+      })
+      .catch(() => {
+        // 取得できなければプレビューなしで滑る（背景だけが見える）。
+      })
+      .finally(() => {
+        prefetchInFlight.delete(path);
+      });
   }
 }
 
-function clearStoredEnterDirection(): void {
-  try {
-    sessionStorage.removeItem(ENTER_STORAGE_KEY);
-  } catch {
-    // 保存領域が使えなくても遷移そのものは続ける。
+function schedulePrefetch(): void {
+  if (prefetchScheduled) return;
+  prefetchScheduled = true;
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(() => prefetchNeighbors(), { timeout: 2500 });
+  } else {
+    window.setTimeout(() => prefetchNeighbors(), 800);
   }
 }
 
-/** 遷移先での入りアニメーション。<html data-tab-enter>（head の
- *  インラインスクリプトが立てた印）と保存値が一致したときだけ滑らせる。
- *  印はここで下ろすので、通常表示への復帰は WAAPI の開始と同じ
- *  同期処理の中で行われ、素の画面が一瞬見えることはない。 */
-function playEnterAnimation(): void {
-  const root = document.documentElement;
-  const attr = root.dataset.tabEnter;
-  if (attr !== "next" && attr !== "prev") return;
-  delete root.dataset.tabEnter;
-  const dir = readStoredEnterDirection();
-  clearStoredEnterDirection();
-  if (dir !== attr || prefersReducedMotion()) return;
-  const fromX = dir === "next" ? "100vw" : "-100vw";
-  slide(document.body, `translateX(${fromX})`, "translateX(0px)", ENTER_DURATION_MS, ENTER_EASING);
-  const nav = document.querySelector<HTMLElement>("nav");
-  if (nav) {
-    slide(
-      nav,
-      `translateX(-50%) translateX(${fromX})`,
-      "translateX(-50%)",
-      ENTER_DURATION_MS,
-      ENTER_EASING,
-    );
+// ---- ページャーの見た目 ----------------------------------------------------
+
+let layer: HTMLElement | null = null;
+let prevSlot: HTMLElement | null = null;
+let nextSlot: HTMLElement | null = null;
+/** 追随中、画面に実際に効いている横移動（端の抵抗を反映した値）。 */
+let dragDx = 0;
+
+function ensureLayer(): HTMLElement {
+  if (layer && layer.isConnected) return layer;
+  layer = document.createElement("div");
+  layer.className = "tab-pager-layer";
+  layer.setAttribute("aria-hidden", "true");
+  prevSlot = document.createElement("div");
+  prevSlot.className = "tab-pager-slot";
+  nextSlot = document.createElement("div");
+  nextSlot.className = "tab-pager-slot";
+  layer.append(prevSlot, nextSlot);
+  document.documentElement.appendChild(layer);
+  return layer;
+}
+
+function navElement(): HTMLElement | null {
+  return document.querySelector<HTMLElement>("nav");
+}
+
+function bodyTransform(dx: number): string {
+  return `translateX(${dx}px)`;
+}
+
+function navTransform(dx: number): string {
+  // 下部タブは通常時も中央寄せの translateX(-50%) を持つ。
+  return `translateX(-50%) translateX(${dx}px)`;
+}
+
+/** スロットに隣画面のプレビューを差し込む。キャッシュに無ければ
+ *  空のまま（地の背景だけが見える）。 */
+function fillSlot(slot: HTMLElement, path: string | null): void {
+  slot.replaceChildren();
+  if (!path) return;
+  const cached = previewCache.get(path);
+  if (!cached) return;
+  const clone = cached.cloneNode(true) as HTMLElement;
+  (clone as { inert?: boolean }).inert = true;
+  slot.appendChild(clone);
+}
+
+function startDragVisuals(): void {
+  const layerEl = ensureLayer();
+  const { prev, next } = neighborPathsFor(window.location.pathname);
+  if (nextSlot) fillSlot(nextSlot, next);
+  if (prevSlot) fillSlot(prevSlot, prev);
+  layerEl.classList.add("is-active");
+  document.documentElement.classList.add("tab-pager-dragging");
+  dragDx = 0;
+}
+
+function applyDrag(dx: number): void {
+  const vw = window.innerWidth;
+  const { prev, next } = neighborPathsFor(window.location.pathname);
+  // 端で隣が無い方向は抵抗を付けて少しだけ動かす。
+  let effective = dx;
+  if ((dx < 0 && !next) || (dx > 0 && !prev)) effective = dx * EDGE_RESISTANCE;
+  dragDx = effective;
+  document.body.style.transform = bodyTransform(effective);
+  const nav = navElement();
+  if (nav) nav.style.transform = navTransform(effective);
+  if (nextSlot) {
+    const show = dx < 0 && next !== null;
+    nextSlot.style.visibility = show ? "visible" : "hidden";
+    if (show) nextSlot.style.transform = `translateX(${effective + vw}px)`;
+  }
+  if (prevSlot) {
+    const show = dx > 0 && prev !== null;
+    prevSlot.style.visibility = show ? "visible" : "hidden";
+    if (show) prevSlot.style.transform = `translateX(${effective - vw}px)`;
   }
 }
+
+function clearDragVisuals(): void {
+  if (layer) layer.classList.remove("is-active");
+  document.documentElement.classList.remove("tab-pager-dragging");
+  document.body.style.transform = "";
+  const nav = navElement();
+  if (nav) nav.style.transform = "";
+  for (const slot of [nextSlot, prevSlot]) {
+    if (!slot) continue;
+    slot.style.transform = "";
+    slot.style.visibility = "";
+    slot.replaceChildren();
+  }
+  dragDx = 0;
+}
+
+// ---- 遷移 ------------------------------------------------------------------
 
 let navigating = false;
 let suppressClickUntil = 0;
 
-function navigateWithSlide(dir: SwipeDirection, targetPath: string): void {
+function suppressNextClick(): void {
+  suppressClickUntil = Date.now() + 1000;
+}
+
+function goTo(path: string): void {
+  try {
+    window.location.href = path;
+  } catch {
+    // 遷移できない環境では何もしない。
+  }
+}
+
+/** 追随を確定し、滑り切ってから通常遷移する。 */
+function commitDrag(dir: SwipeDirection, targetPath: string): void {
   navigating = true;
   // スワイプの終端がリンクの上だと、touchend の直後に click が飛んで
-  // リンク先へも遷移しかねない。送り出し中に出る click は1回だけ止める。
-  suppressClickUntil = Date.now() + 1000;
-  const go = () => {
-    try {
-      window.location.href = targetPath;
-    } catch {
-      // 遷移できない環境では何もしない。
-    }
-  };
-  if (prefersReducedMotion()) {
-    // 動きを減らす設定では滑らせず即遷移する。引き継ぎは書かない
-    // （遷移先では入りアニメーションをしないため消費されずに残る。
-    // 引き継ぎは必ず消費・掃除するのが作法で、遷移先の head スクリプト
-    // も掃除はするが、書かないのが本筋）。
-    go();
-    return;
-  }
-  try {
-    sessionStorage.setItem(ENTER_STORAGE_KEY, JSON.stringify({ dir, t: Date.now() }));
-  } catch {
-    // 保存できなくても遷移はする（入りアニメーションが付かないだけ）。
-  }
-  const toX = dir === "next" ? "-100vw" : "100vw";
-  const bodyAnim = slide(document.body, "translateX(0px)", `translateX(${toX})`, EXIT_DURATION_MS, EXIT_EASING);
-  const nav = document.querySelector<HTMLElement>("nav");
-  if (nav) {
-    slide(nav, "translateX(-50%)", `translateX(-50%) translateX(${toX})`, EXIT_DURATION_MS, EXIT_EASING);
+  // リンク先へも遷移しかねない。遷移中に出る click は1回だけ止める。
+  suppressNextClick();
+  const vw = window.innerWidth;
+  const from = dragDx;
+  const endX = dir === "next" ? -vw : vw;
+  const slot = dir === "next" ? nextSlot : prevSlot;
+  const remaining = Math.max(vw - Math.abs(from), 0);
+  const duration = Math.max(90, Math.round((remaining / vw) * COMMIT_BASE_DURATION_MS));
+  const bodyAnim = animateTransform(document.body, bodyTransform(from), bodyTransform(endX), duration);
+  const nav = navElement();
+  if (nav) animateTransform(nav, navTransform(from), navTransform(endX), duration);
+  if (slot) {
+    const slotFrom = dir === "next" ? from + vw : from - vw;
+    animateTransform(slot, `translateX(${slotFrom}px)`, "translateX(0px)", duration);
   }
   if (!bodyAnim) {
-    go();
+    goTo(targetPath);
     return;
   }
   let done = false;
   const goOnce = () => {
     if (done) return;
     done = true;
-    go();
+    goTo(targetPath);
   };
   bodyAnim.finished.then(goOnce, goOnce);
   // アニメーションの完了通知が来なくても遷移が止まらないように。
-  window.setTimeout(goOnce, EXIT_DURATION_MS + 150);
+  window.setTimeout(goOnce, duration + 150);
 }
 
+/** 追随を取り消し、現画面とプレビューを元の位置に戻す。 */
+function cancelDrag(): void {
+  const from = dragDx;
+  const vw = window.innerWidth;
+  // ドラッグだったので、終端の click は1回だけ止める。
+  suppressNextClick();
+  const bodyAnim = animateTransform(document.body, bodyTransform(from), bodyTransform(0), CANCEL_DURATION_MS);
+  const nav = navElement();
+  if (nav) animateTransform(nav, navTransform(from), navTransform(0), CANCEL_DURATION_MS);
+  for (const [slot, slotFrom] of [
+    [nextSlot, from + vw],
+    [prevSlot, from - vw],
+  ] as const) {
+    if (slot && slot.style.visibility === "visible") {
+      animateTransform(slot, `translateX(${slotFrom}px)`, `translateX(${slotFrom - from}px)`, CANCEL_DURATION_MS);
+    }
+  }
+  if (!bodyAnim) {
+    clearDragVisuals();
+    return;
+  }
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    for (const el of [document.body, nav, nextSlot, prevSlot]) {
+      if (!el) continue;
+      for (const anim of el.getAnimations()) anim.cancel();
+    }
+    clearDragVisuals();
+  };
+  bodyAnim.finished.then(finish, finish);
+  window.setTimeout(finish, CANCEL_DURATION_MS + 150);
+}
+
+/** 動きを減らす設定のとき: 追随せず、離した位置の判定だけで即遷移。 */
+function navigateImmediately(targetPath: string): void {
+  navigating = true;
+  suppressNextClick();
+  goTo(targetPath);
+}
+
+// ---- ジェスチャの受付 ------------------------------------------------------
+
+type GestureState = "idle" | "pending" | "locked" | "dead";
+
 function installSwipeListeners(): void {
-  let tracking = false;
+  let state: GestureState = "idle";
   let startX = 0;
   let startY = 0;
+  let reducedMotion = false;
 
   document.addEventListener(
     "touchstart",
     (event) => {
-      if (navigating || event.touches.length !== 1) {
-        tracking = false;
+      if (navigating) {
+        state = "dead";
+        return;
+      }
+      if (event.touches.length !== 1) {
+        // 2本目の指が触れたら追随を取り消す（地図の2本指操作など、
+        // 他の作法に譲る）。
+        if (state === "locked") cancelDrag();
+        state = "dead";
         return;
       }
       const touch = event.touches[0];
       if (!touch) {
-        tracking = false;
+        state = "dead";
+        return;
+      }
+      // 隣の事前取得がまだなら、タッチ開始の時点でも促す。
+      prefetchNeighbors();
+      if (isSwipeExcludedTarget(event.target)) {
+        state = "dead";
         return;
       }
       startX = touch.clientX;
       startY = touch.clientY;
-      tracking = !isSwipeExcludedTarget(event.target);
+      reducedMotion = prefersReducedMotion();
+      state = "pending";
     },
     { passive: true },
   );
@@ -245,7 +440,78 @@ function installSwipeListeners(): void {
   document.addEventListener(
     "touchmove",
     (event) => {
-      if (event.touches.length !== 1) tracking = false;
+      if (state !== "pending" && state !== "locked") return;
+      if (event.touches.length !== 1) {
+        if (state === "locked") cancelDrag();
+        state = "dead";
+        return;
+      }
+      const touch = event.touches[0];
+      if (!touch) return;
+      const dx = touch.clientX - startX;
+      const dy = touch.clientY - startY;
+      if (state === "pending") {
+        if (reducedMotion) return; // 追随しない。離した位置で判定する。
+        // 縦の優位が先に確定したら、このジェスチャはスクロールに譲る
+        // （touch-action: pan-y のため、ブラウザ側でも縦はスクロール
+        // として処理され、こちらには touchcancel が届くことが多い）。
+        if (Math.abs(dy) >= DRAG_LOCK_MIN_PX && Math.abs(dy) > Math.abs(dx)) {
+          state = "dead";
+          return;
+        }
+        // 横の優位が確定するまでは横取りしない。
+        if (Math.abs(dx) < DRAG_LOCK_MIN_PX || Math.abs(dx) <= Math.abs(dy)) return;
+        state = "locked";
+        startDragVisuals();
+      }
+      applyDrag(dx);
+      // 追随中はページがスクロールや引っ張りに行かないよう止める。
+      event.preventDefault();
+    },
+    { passive: false },
+  );
+
+  document.addEventListener(
+    "touchend",
+    (event) => {
+      const touch = event.changedTouches[0];
+      if (state === "locked") {
+        state = "idle";
+        if (!touch) {
+          cancelDrag();
+          return;
+        }
+        const dx = touch.clientX - startX;
+        const dy = touch.clientY - startY;
+        applyDrag(dx);
+        const dir = swipeDirection(dx, dy);
+        const targetPath = dir ? targetPathForSwipe(window.location.pathname, dir) : null;
+        if (dir && targetPath) {
+          commitDrag(dir, targetPath);
+        } else {
+          cancelDrag();
+        }
+        return;
+      }
+      if (state === "pending") {
+        state = "idle";
+        if (!touch || navigating) return;
+        // 追随が始まらなかった場合（動きを減らす設定、または move が
+        // ほとんど届かない速いフリック）も、離した位置の判定で決める。
+        const dir = swipeDirection(touch.clientX - startX, touch.clientY - startY);
+        if (!dir) return;
+        const targetPath = targetPathForSwipe(window.location.pathname, dir);
+        if (!targetPath) return;
+        if (reducedMotion) {
+          navigateImmediately(targetPath);
+          return;
+        }
+        startDragVisuals();
+        applyDrag(touch.clientX - startX);
+        commitDrag(dir, targetPath);
+        return;
+      }
+      state = "idle";
     },
     { passive: true },
   );
@@ -253,23 +519,10 @@ function installSwipeListeners(): void {
   document.addEventListener(
     "touchcancel",
     () => {
-      tracking = false;
-    },
-    { passive: true },
-  );
-
-  document.addEventListener(
-    "touchend",
-    (event) => {
-      if (!tracking || navigating) return;
-      tracking = false;
-      const touch = event.changedTouches[0];
-      if (!touch) return;
-      const dir = swipeDirection(touch.clientX - startX, touch.clientY - startY);
-      if (!dir) return;
-      const targetPath = targetPathForSwipe(window.location.pathname, dir);
-      if (!targetPath) return;
-      navigateWithSlide(dir, targetPath);
+      // ブラウザがスクロール等でジェスチャを取り上げたら、追随中でも
+      // 両方戻して終わる。
+      if (state === "locked") cancelDrag();
+      state = "idle";
     },
     { passive: true },
   );
@@ -296,6 +549,14 @@ export function initTabSwipe(): void {
   if (nav && nav.parentElement !== document.documentElement) {
     document.documentElement.appendChild(nav);
   }
-  playEnterAnimation();
+  schedulePrefetch();
   installSwipeListeners();
+  // スワイプで遷移した直後にブラウザバックで戻ると（bfcache 復元）、
+  // 滑り途中の見た目が残ることがある。復元時は見た目を素に戻す。
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      navigating = false;
+      clearDragVisuals();
+    }
+  });
 }

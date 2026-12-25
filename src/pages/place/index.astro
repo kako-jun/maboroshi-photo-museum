@@ -1,7 +1,6 @@
 ---
 import "../../styles/global.css";
 import TabSwipe from "../../components/TabSwipe.astro";
-import TabSwipeHead from "../../components/TabSwipeHead.astro";
 import DynamicPlacePage from "../../browse/DynamicPlacePage.tsx";
 
 // 汎用の場所ページ（/place/?id=<場所ID>）。
@@ -28,7 +27,6 @@ import DynamicPlacePage from "../../browse/DynamicPlacePage.tsx";
       href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700&display=swap"
       rel="stylesheet"
     />
-    <TabSwipeHead />
   </head>
   <body>
     <DynamicPlacePage client:load />

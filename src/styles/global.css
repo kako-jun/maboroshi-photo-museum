@@ -30,6 +30,12 @@
 
 html {
   background: var(--bg0);
+  /* タブスワイプ（ページャー、スライス46）のための touch-action。
+     縦はブラウザのスクロールに渡し、横は JS（src/nav/tab-swipe.ts）が
+     受ける。横スクロールする要素は、その要素自身がスクロールを実装
+     するため、この指定の影響を受けない（touch-action の交わりは
+     スクロールを実装する要素までで決まる）。 */
+  touch-action: pan-y;
 }
 
 body {
@@ -179,24 +185,55 @@ nav svg {
   display: block;
 }
 
-/* スワイプ遷移の「入り」の初期位置（スライス45）。遷移先では head の
-   インラインスクリプト（components/TabSwipeHead.astro）が <html> に
-   data-tab-enter を立て、ここで body と下部タブを画面外に先置きする。
-   src/nav/tab-swipe.ts の初期化が印を下ろし、WAAPI で滑り込ませる。
-   下部タブは初期化時に <html> 直下へ移されるため（body の transform に
-   固定位置を引っ張られないように）、ここの transform は通常時の
-   中央寄せ（translateX(-50%)）と組み合わせて書く。 */
-html[data-tab-enter="next"] body {
-  transform: translateX(100vw);
+/* タブスワイプのページャー（スライス46）。src/nav/tab-swipe.ts が
+   追随中に使う受け皿。レイヤーは画面全体に固定し、地は body::before と
+   同じ夜空にして、プレビューが無い方向や取得前でも素の地と地続きに
+   見えるようにする。スロットが隣画面の静的プレビュー
+   （.tab-pager-screen）を運び、指に追随して transform で動く。
+   スライス45の「入り」先決め（data-tab-enter）は、ページャーでは
+   遷移先で入りのアニメーションをしないため廃止した。 */
+.tab-pager-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  overflow: hidden;
+  display: none;
+  pointer-events: none;
+  background-color: var(--bg0);
+  background-image:
+    radial-gradient(1.5px 1.5px at 12% 8%, rgba(255, 255, 255, 0.5) 50%, transparent 51%),
+    radial-gradient(1px 1px at 78% 14%, rgba(255, 255, 255, 0.4) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 33% 22%, rgba(255, 255, 255, 0.33) 50%, transparent 51%),
+    radial-gradient(1px 1px at 58% 6%, rgba(255, 255, 255, 0.44) 50%, transparent 51%),
+    radial-gradient(1px 1px at 88% 30%, rgba(255, 255, 255, 0.33) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 6% 38%, rgba(255, 255, 255, 0.27) 50%, transparent 51%),
+    radial-gradient(120% 60% at 50% 0%, #1b2a6b 0%, var(--bg1) 45%, var(--bg0) 100%);
 }
-html[data-tab-enter="prev"] body {
-  transform: translateX(-100vw);
+.tab-pager-layer.is-active {
+  display: block;
 }
-html[data-tab-enter="next"] nav {
-  transform: translateX(-50%) translateX(100vw);
+.tab-pager-slot {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  will-change: transform;
 }
-html[data-tab-enter="prev"] nav {
-  transform: translateX(-50%) translateX(-100vw);
+/* プレビューの画面。body の体裁（幅・中央寄せ・下部タブぶんの余白・
+   文字）を写す。中の下部タブ（nav）は position: fixed だが、この画面が
+   transform を持つため画面自身を基準に置かれる。 */
+.tab-pager-screen {
+  position: relative;
+  max-width: 560px;
+  margin: 0 auto;
+  min-height: 100%;
+  padding-bottom: 84px;
+  color: var(--paper);
+  font-family: var(--font);
+  font-weight: 400;
+}
+/* 追随中は現画面の横はみ出しで横スクロールバーが出ないようにする。 */
+html.tab-pager-dragging {
+  overflow-x: clip;
 }
 
 /* フッタ（トップページだけ、下部タブの上。スライス33、スライス37で
@@ -962,19 +999,22 @@ a.card {
   visibility: visible;
 }
 
-/* 協調ジェスチャのための touch-action（スライス32）。
+/* 協調ジェスチャとページャーのための touch-action（スライス32、
+   スライス46で pan-y に変更）。
    Leaflet はドラッグ有効時にコンテナへ touch-action: none を付けるが、
    そのままだとブラウザはジェスチャ開始時点で「ページはスクロールしない」
    と確定させてしまう（開始後にクラスを外しても、その指のジェスチャには
-   効かない）。そこで当館の地図では、ドラッグ中も含めて常に
-   pan-x pan-y（Leaflet がタッチズームだけのときに付ける値）に固定し、
-   1本指は最初からブラウザのスクロールに渡す。ピンチズームはこの値に
+   効かない）。そこで当館の閲覧用地図では、ドラッグ中も含めて常に
+   pan-y に固定する: 縦は1本指を最初からブラウザのスクロールに渡し、
+   横は JS（タブスワイプのページャー）が受ける。ピンチズームはこの値に
    含まれないため、2本指の操作は従来どおり Leaflet に届く。
    1本指で地図自体が動かないのは、cooperative-gestures.ts がタッチ開始で
-   Leaflet のドラッグを無効化する側の仕事。 */
+   Leaflet のドラッグを無効化する側の仕事。編集用のピンピッカー
+   （.post-pin-map）は対象外で、Leaflet 既定（none）のまま1本指で
+   ドラッグできる。 */
 .map-holder .map-canvas.leaflet-container.leaflet-touch-drag,
 .place-pin-holder .place-pin-map.leaflet-container.leaflet-touch-drag {
-  touch-action: pan-x pan-y;
+  touch-action: pan-y;
 }
 
 /* 投稿画面の場所ピンピッカー（PlacePinPicker 島。タップで置く・ドラッグで動かす）。 */
