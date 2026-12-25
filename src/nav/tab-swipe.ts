@@ -10,8 +10,9 @@
 //     隣タブの内容が横から見え始める。離した位置が閾値を超えていれば
 //     そのまま滑り切って通常遷移し、超えていなければ両方戻る。
 //   - 隣の内容は、事前取得（アイドル時／タッチ開始時）した隣タブ画面の
-//     HTML からスクリプトを除いた静的プレビュー。プレビューは操作
-//     できなくてよい（切り替えが確定したら通常遷移で本物を開く）。
+//     HTML からスクリプトを除き、島（astro-island）も無力化した静的
+//     プレビュー。プレビューは操作できなくてよい（切り替えが確定
+//     したら通常遷移で本物を開く）。
 //     遷移先では入りのアニメーションを再生しない＝プレビューの最終
 //     位置と地続きに見える。スライス45の入り引き継ぎ（sessionStorage）
 //     は廃止した。
@@ -117,8 +118,8 @@ export function isSwipeExcludedTarget(target: EventTarget | null): boolean {
 }
 
 /** 取得した画面の HTML から、静的プレビューの画面（.tab-pager-screen）
- *  を組み立てる。スクリプトは全て除く（プレビューは操作不可の見た目
- *  だけ）。解釈できなければ null。 */
+ *  を組み立てる。スクリプトは全て除き、島（astro-island）も無力化する
+ *  （プレビューは操作不可の見た目だけ）。解釈できなければ null。 */
 export function buildPreviewScreen(html: string): HTMLElement | null {
   if (typeof DOMParser === "undefined") return null;
   let parsed: Document;
@@ -139,6 +140,20 @@ export function buildPreviewScreen(html: string): HTMLElement | null {
   // 入れ子になったスクリプト（島の断片など）も残さない。
   for (const script of Array.from(screen.querySelectorAll("script"))) {
     script.remove();
+  }
+  // 島（astro-island）も無力化する。astro-island は表示中ページで
+  // カスタム要素として登録済みのため、そのまま実 DOM に差し込むと
+  // ハイドレーションして実際に動き出す（ドラッグ開始のたびに両隣の
+  // 全島が起動し、地図プレビューでは Leaflet まで初期化される）。
+  // SSR 済みの子要素だけを残し、通常のコンテナに置き換える。
+  for (const island of Array.from(screen.querySelectorAll("astro-island"))) {
+    const container = document.createElement("div");
+    for (const attr of ["class", "style"] as const) {
+      const value = island.getAttribute(attr);
+      if (value) container.setAttribute(attr, value);
+    }
+    while (island.firstChild) container.appendChild(island.firstChild);
+    island.replaceWith(container);
   }
   return screen;
 }
@@ -286,6 +301,18 @@ function applyDrag(dx: number): void {
   }
 }
 
+/** ドラッグ・滑走で付けた WAAPI アニメーションを全て取り消す。
+ *  送り出しのアニメーションは fill: "forwards" で付いており、イン
+ *  ラインスタイルより優先されるため、見た目を素に戻すにはスタイルを
+ *  消すだけでは足りず、アニメーション自体の取り消しが要る。 */
+function cancelDragAnimations(): void {
+  const nav = navElement();
+  for (const el of [document.body, nav, nextSlot, prevSlot]) {
+    if (!el || typeof el.getAnimations !== "function") continue;
+    for (const anim of el.getAnimations()) anim.cancel();
+  }
+}
+
 function clearDragVisuals(): void {
   if (layer) layer.classList.remove("is-active");
   document.documentElement.classList.remove("tab-pager-dragging");
@@ -377,10 +404,7 @@ function cancelDrag(): void {
   const finish = () => {
     if (finished) return;
     finished = true;
-    for (const el of [document.body, nav, nextSlot, prevSlot]) {
-      if (!el) continue;
-      for (const anim of el.getAnimations()) anim.cancel();
-    }
+    cancelDragAnimations();
     clearDragVisuals();
   };
   bodyAnim.finished.then(finish, finish);
@@ -553,9 +577,13 @@ export function initTabSwipe(): void {
   installSwipeListeners();
   // スワイプで遷移した直後にブラウザバックで戻ると（bfcache 復元）、
   // 滑り途中の見た目が残ることがある。復元時は見た目を素に戻す。
+  // 送り出しのアニメーションは fill: "forwards" でインラインスタイル
+  // より優先されるため、取り消し側も cancelDrag と同じ後始末
+  // （アニメーションの cancel ＋ スタイル消去）に揃える。
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) {
       navigating = false;
+      cancelDragAnimations();
       clearDragVisuals();
     }
   });

@@ -183,4 +183,43 @@ describe("buildPreviewScreen", () => {
     const screen = buildPreviewScreen(html)!;
     expect(screen.querySelector("title")).toBeNull();
   });
+
+  it("島（astro-island）は無力化し、SSR 済みの子要素だけを残す", () => {
+    const withIsland = `<!doctype html><html><head><title>地図から探す</title></head>
+    <body>
+      <main>
+        <astro-island uid="abc" component-url="/_astro/PlaceMap.js" component-export="default" props="{}" ssr client="load">
+          <div class="map-holder"><p>地図の見た目</p></div>
+        </astro-island>
+        <p>島の外の本文</p>
+      </main>
+    </body></html>`;
+    const screen = buildPreviewScreen(withIsland)!;
+    // 島の要素そのものは残らない（実 DOM に差し込んでも
+    // ハイドレーションして動き出すことがない）。
+    expect(screen.querySelector("astro-island")).toBeNull();
+    // SSR 済みの見た目と、島の外の内容はそのまま残る。
+    expect(screen.querySelector(".map-holder")?.textContent).toContain("地図の見た目");
+    expect(screen.textContent).toContain("島の外の本文");
+    // 置き換え先は通常のコンテナ（div）。
+    expect(screen.querySelector(".map-holder")?.parentElement?.tagName).toBe("DIV");
+  });
+
+  it("入れ子の島も無力化する", () => {
+    const nested = `<!doctype html><html><head><title>場所</title></head>
+    <body>
+      <div>
+        <astro-island uid="outer" component-url="/_astro/Outer.js" props="{}" ssr client="load">
+          <section>
+            <astro-island uid="inner" component-url="/_astro/Inner.js" props="{}" ssr client="load">
+              <span>内側の見た目</span>
+            </astro-island>
+          </section>
+        </astro-island>
+      </div>
+    </body></html>`;
+    const screen = buildPreviewScreen(nested)!;
+    expect(screen.querySelector("astro-island")).toBeNull();
+    expect(screen.textContent).toContain("内側の見た目");
+  });
 });

@@ -34,8 +34,11 @@ html {
      縦はブラウザのスクロールに渡し、横は JS（src/nav/tab-swipe.ts）が
      受ける。横スクロールする要素は、その要素自身がスクロールを実装
      するため、この指定の影響を受けない（touch-action の交わりは
-     スクロールを実装する要素までで決まる）。 */
-  touch-action: pan-y;
+     スクロールを実装する要素までで決まる）。
+     pinch-zoom はページ全体のピンチズームを生かすために足す（地図
+     コンテナ側は自前の pan-y で上書きされ、2本指操作は従来どおり
+     Leaflet に届く）。 */
+  touch-action: pan-y pinch-zoom;
 }
 
 body {

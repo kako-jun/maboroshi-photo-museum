@@ -66,6 +66,53 @@ describe("initTabSwipe（ページャー）", () => {
     expect(document.body.style.transform).toBe("");
   });
 
+  it("bfcache 復元（pageshow persisted）では滑走アニメーションも取り消して素に戻す", () => {
+    initTabSwipe();
+    const content = document.querySelector("[data-content]")!;
+    // ドラッグを開始してレイヤーとスロットを作り、画面がずれた状態にする。
+    content.dispatchEvent(touchEvent("touchstart", 280, 120));
+    content.dispatchEvent(touchEvent("touchmove", 200, 126));
+    expect(document.body.style.transform).toBe("translateX(-80px)");
+    // fill: "forwards" の送り出しアニメーションが付いている状態を再現
+    // する（インラインスタイルを消すだけではアニメーションが優先
+    // されて画面がずれたまま残るため、cancel まで含めて後始末する）。
+    const cancelled: string[] = [];
+    const stubAnimations = (el: HTMLElement, name: string) => {
+      Object.defineProperty(el, "getAnimations", {
+        value: () => [{ cancel: () => cancelled.push(name) }],
+        configurable: true,
+      });
+    };
+    stubAnimations(document.body, "body");
+    stubAnimations(document.querySelector("nav")!, "nav");
+    try {
+      const pageshow = new Event("pageshow");
+      Object.defineProperty(pageshow, "persisted", { value: true });
+      window.dispatchEvent(pageshow);
+      expect(cancelled).toContain("body");
+      expect(cancelled).toContain("nav");
+      expect(document.body.style.transform).toBe("");
+      expect(document.querySelector(".tab-pager-layer.is-active")).toBeNull();
+    } finally {
+      Reflect.deleteProperty(document.body, "getAnimations");
+      Reflect.deleteProperty(document.querySelector("nav")!, "getAnimations");
+    }
+  });
+
+  it("通常の pageshow（persisted でない）では見た目に触らない", () => {
+    initTabSwipe();
+    const content = document.querySelector("[data-content]")!;
+    content.dispatchEvent(touchEvent("touchstart", 280, 120));
+    content.dispatchEvent(touchEvent("touchmove", 200, 126));
+    expect(document.body.style.transform).toBe("translateX(-80px)");
+    window.dispatchEvent(new Event("pageshow"));
+    expect(document.body.style.transform).toBe("translateX(-80px)");
+    // 後始末: 開始点の近くで離して追随を取り消し、素に戻す
+    // （閾値を超える位置で離すと切り替えが始まってしまう）。
+    content.dispatchEvent(touchEvent("touchend", 278, 121));
+    expect(document.body.style.transform).toBe("");
+  });
+
   // 遷移が始まると以降のスワイプ受付が止まるため、発火する確認は最後に置く。
   it("閾値を超えて離すと切り替えが始まり、入りの引き継ぎは残らない", () => {
     initTabSwipe();
