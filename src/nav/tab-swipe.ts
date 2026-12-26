@@ -46,6 +46,34 @@
 //     下を空け、プレビューが nav の領域に描かれることもない。
 //     プレビュー側の HTML からも nav は取り除く（本物のフッタが
 //     常に見えているので二重にもならない）。
+//
+// スライス48の修正（kako の実機: 「スワイプ中にときどき下バーが
+// 高さが変わったり下にずれたりしている」）:
+//
+//   - 切り分けの結果、アプリ側に nav を動かす経路は無い: nav は
+//     position: fixed; bottom: 0; height: 64px で、ドラッグ中は
+//     transform も付け替えもされない。検証環境で nav の boundingBox を
+//     rAF ごとに連続測定しても（開始位置・スクロール位置・斜め方向・
+//     地図の上・フリック・ドラッグ中のビューポート高変更＝アドレスバー
+//     の出入りの模擬を含む10条件）、位置・高さの変動はゼロで、
+//     ビューポート高が変わっても nav は下端に張り付いたままだった。
+//   - 実機で残る唯一の外乱は、ロック前のわずかなスクロールである。
+//     横ロック（12px）までの間は touch-action: pan-y でブラウザが
+//     縦スクロールを握っており、実機ではコンポジッタ側が先に数px
+//     スクロールしうる。その数pxでモバイルブラウザのアドレスバーが
+//     比例して引っ込み始め、レイアウトビューポートの高さがアニメー
+//     ションしながら変わる。fixed の下部タブはその間、ブラウザ側の
+//     都合で下にずれたり細く見えたりする（出たり出なかったりするのは、
+//     斜めの角度や開始時点のスクロール可否でロック前スクロールの
+//     有無が変わるため）。検証環境の Chromium ではロックと
+//     preventDefault が先に効いてロック前スクロール自体が起きず、
+//     このブラウザ固有のアニメーションまでは再現できない。
+//   - 対策: ロックした瞬間に、ジェスチャ開始時点のスクロール位置へ
+//     戻す。ロック後は touchmove を preventDefault してページは
+//     スクロールしないため、ドラッグの間ずっとスクロール位置は
+//     開始時点のままになり、アドレスバーが動く理由が消える。
+//     フリック（move がほとんど届かず touchend で見た目を出す経路）
+//     でも、見た目を出す前に同じく戻す。
 
 export const TAB_PATHS = ["/", "/map/", "/search/", "/post/", "/me/"] as const;
 
@@ -462,7 +490,21 @@ function installSwipeListeners(): void {
   let state: GestureState = "idle";
   let startX = 0;
   let startY = 0;
+  let startScrollX = 0;
+  let startScrollY = 0;
   let reducedMotion = false;
+
+  /** ロック前にブラウザが縦スクロールしてしまった分を、ジェスチャ
+   *  開始時点のスクロール位置に戻す（スライス48。理由は冒頭の
+   *  コメント参照）。ずれていなければ何もしない。 */
+  function restoreStartScroll(): void {
+    if (window.scrollX === startScrollX && window.scrollY === startScrollY) return;
+    try {
+      window.scrollTo(startScrollX, startScrollY);
+    } catch {
+      // スクロール位置を戻せない環境では何もしない。
+    }
+  }
 
   document.addEventListener(
     "touchstart",
@@ -491,6 +533,8 @@ function installSwipeListeners(): void {
       }
       startX = touch.clientX;
       startY = touch.clientY;
+      startScrollX = window.scrollX;
+      startScrollY = window.scrollY;
       reducedMotion = prefersReducedMotion();
       state = "pending";
     },
@@ -522,6 +566,9 @@ function installSwipeListeners(): void {
         // 横の優位が確定するまでは横取りしない。
         if (Math.abs(dx) < DRAG_LOCK_MIN_PX || Math.abs(dx) <= Math.abs(dy)) return;
         state = "locked";
+        // ロック前にずれたスクロール位置を開始時点に戻してから
+        // 追随を始める（スライス48）。
+        restoreStartScroll();
         startDragVisuals();
       }
       applyDrag(dx);
@@ -566,6 +613,9 @@ function installSwipeListeners(): void {
           navigateImmediately(targetPath);
           return;
         }
+        // ロック経路と同じく、見た目を出す前にスクロール位置を
+        // 開始時点に戻す（スライス48）。
+        restoreStartScroll();
         startDragVisuals();
         applyDrag(touch.clientX - startX);
         commitDrag(dir, targetPath);
