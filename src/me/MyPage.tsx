@@ -17,6 +17,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { nip19 } from "nostr-tools";
+import { usePanelContentRefresh } from "../browse/content-changed.ts";
 import { loadOwnPosts } from "../browse/own-feed.ts";
 import type { PhotoPost } from "../browse/parse.ts";
 import { loadOwnDisplayName, saveDisplayName } from "../browse/profiles.ts";
@@ -32,6 +33,7 @@ import {
   KeySetup,
   NsecBackup,
   NsecImportForm,
+  useKeyChanged,
   useNip07Available,
 } from "../post/KeySetup.tsx";
 
@@ -48,6 +50,14 @@ export default function MyPage() {
   // 鍵の操作のたびに増やし、状態の判定と投稿の読み直しをやり直す。
   const [keyVersion, setKeyVersion] = useState(0);
   const nip07Available = useNip07Available();
+
+  // 他のパネル（投稿等）で鍵が作られ・取り込まれ・切り替わったら、その場で
+  // 状態を判定し直す（タブシェルではパネルが生き続けるため、自分の操作で
+  // しか更新しないと、片方のパネルが古い鍵の状態を表示し続けてしまう）。
+  useKeyChanged(() => setKeyVersion((n) => n + 1));
+  // 他のパネルで投稿・場所追加があれば、次にこのパネルが表示されたときに
+  // 自分の投稿を読み直す。
+  usePanelContentRefresh("/me/", () => setKeyVersion((n) => n + 1));
 
   useEffect(() => {
     let cancelled = false;

@@ -1,17 +1,21 @@
 // PlaceCards の3状態（読み込み中／取得失敗／実データ表示）を検証する。
 // 読み込み層（browse/place-feed）はモックし、島の表示分岐と集まり具合・
 // 協力表示だけを見る。進み具合は写真の枚数で出す（面の充足は全廃）。
-const { loadSharedMock } = vi.hoisted(() => ({
+const { loadSharedMock, invalidateMock } = vi.hoisted(() => ({
   loadSharedMock: vi.fn(),
+  invalidateMock: vi.fn(),
 }));
 
 vi.mock("./place-feed.ts", () => ({
   loadAllPlaceDataShared: loadSharedMock,
+  invalidateAllPlaceDataShared: invalidateMock,
 }));
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PLACES } from "../data/places.ts";
+import { PANEL_ACTIVATED_EVENT } from "../nav/tab-shell.ts";
+import { CONTENT_CHANGED_EVENT } from "./content-changed.ts";
 import PlaceCards from "./PlaceCards.tsx";
 import type { PhotoPost } from "./parse.ts";
 import type { PlacePosts } from "./place-feed.ts";
@@ -37,6 +41,7 @@ function placePosts(placeId: string, count: number): PlacePosts {
 describe("PlaceCards", () => {
   beforeEach(() => {
     loadSharedMock.mockReset();
+    invalidateMock.mockClear();
   });
 
   it("取得が終わるまでは骨組み（場所名だけ・数値なし）を出す", () => {
@@ -116,6 +121,37 @@ describe("PlaceCards", () => {
     expect(await screen.findByRole("button", { name: "新しい鍵を作る" })).toBeInTheDocument();
     // 開いた追加フォームは入力フォームの体裁として窓枠で囲む（スライス40）
     expect(container.querySelector(".win.add-place-entry")).not.toBeNull();
+  });
+
+  it("他のパネルで投稿があれば、次に場所パネルが表示されたときに読み直す", async () => {
+    loadSharedMock
+      .mockResolvedValueOnce({ places: PLACES, byPlace: new Map() })
+      .mockResolvedValue({
+        places: PLACES,
+        byPlace: new Map<string, PlacePosts>([["daiei-kanazawa", placePosts("daiei-kanazawa", 3)]]),
+      });
+    const { container } = render(
+      <section data-tab-panel data-path="/" aria-hidden="true">
+        <PlaceCards places={PLACES} />
+      </section>,
+    );
+    const daiei = await screen.findByRole("link", { name: /金沢・ダイエー跡/, hidden: true });
+    expect(daiei.textContent).toContain("みんなで集めた写真 0枚");
+    expect(loadSharedMock).toHaveBeenCalledTimes(1);
+    // 変更の通知だけでは（パネルが伏せられている間は）読み直さない。
+    act(() => {
+      window.dispatchEvent(new Event(CONTENT_CHANGED_EVENT));
+    });
+    expect(loadSharedMock).toHaveBeenCalledTimes(1);
+    // パネルが表示されたら、共有取得を無効化して読み直す。
+    const panel = container.querySelector('[data-tab-panel][data-path="/"]');
+    act(() => {
+      panel?.dispatchEvent(new Event(PANEL_ACTIVATED_EVENT, { bubbles: true }));
+    });
+    expect(invalidateMock).toHaveBeenCalled();
+    const updated = await screen.findByRole("link", { name: /金沢・ダイエー跡/, hidden: true });
+    expect(updated.textContent).toContain("みんなで集めた写真 3枚");
+    expect(loadSharedMock).toHaveBeenCalledTimes(2);
   });
 
   it("取得失敗時は骨組みを出さず失敗表示に切り替え、再読み込みで復帰できる", async () => {

@@ -20,8 +20,14 @@
 import { useEffect, useState } from "react";
 import type { Place } from "../data/places.ts";
 import AddPlaceForm from "../post/AddPlaceForm.tsx";
+import { usePanelContentRefresh } from "./content-changed.ts";
 import { summarizePlaceGathering, type PlaceGathering } from "./gathering.ts";
-import { loadAllPlaceDataShared, type AllPlaceData, type PlacePosts } from "./place-feed.ts";
+import {
+  invalidateAllPlaceDataShared,
+  loadAllPlaceDataShared,
+  type AllPlaceData,
+  type PlacePosts,
+} from "./place-feed.ts";
 import { placePageHref } from "./place-definitions.ts";
 
 const EMPTY_POSTS: PlacePosts = { posts: [] };
@@ -41,9 +47,18 @@ export default function PlaceCards({ places }: { places: readonly Place[] }) {
   const [attempt, setAttempt] = useState(0);
   const [showAddForm, setShowAddForm] = useState(false);
 
+  // 他のパネルで投稿・場所追加・場所編集があれば、次にこのパネルが
+  // 表示されたときに共有取得を無効化して読み直す（content-changed.ts）。
+  usePanelContentRefresh("/", () => {
+    invalidateAllPlaceDataShared();
+    setAttempt((n) => n + 1);
+  });
+
   useEffect(() => {
     let cancelled = false;
-    setState({ status: "loading" });
+    // 表示済みのデータを読み直す間は、前の表示を保つ（骨組みに戻して
+    // 下の要素を動かさない。初回と失敗からの再試行だけ骨組み・失敗表示へ）。
+    setState((prev) => (prev.status === "ready" ? prev : { status: "loading" }));
     loadAllPlaceDataShared()
       .then((data) => {
         if (!cancelled) setState({ status: "ready", data });

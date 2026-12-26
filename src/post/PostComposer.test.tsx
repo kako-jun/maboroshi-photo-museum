@@ -1,7 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { nip19 } from "nostr-tools";
+import { getPublicKey } from "nostr-tools/pure";
+import { shortPubkey } from "../browse/parse.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchTaggedEvents, publishEvent } from "../nostr/client.ts";
-import { hasStoredKey } from "../nostr/keys.ts";
+import { generateAndStoreSecretKey, hasStoredKey, importNsec } from "../nostr/keys.ts";
 import { uploadImage } from "../nostr/upload.ts";
 import type { NostrEvent } from "../nostr/types.ts";
 import { probeImageFile } from "./apply-face-mask.ts";
@@ -118,6 +121,33 @@ describe("PostComposer", () => {
     expect(screen.getByRole("button", { name: "新しい鍵を作る" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "nsec を取り込む" })).toBeInTheDocument();
     expect(screen.queryByLabelText("場所")).not.toBeInTheDocument();
+  });
+
+  // スライス49のレビュー指摘（must）: 他のパネル（マイページ等）で鍵が
+  // 作られ・取り込まれても、投稿パネルの keyReady はマウント時の判定の
+  // まま古い状態を表示し続けていた。鍵の変更通知で読み直すことを固定する。
+  it("他のパネルで鍵が作られると、投稿パネルもその場で投稿フォームに進む", () => {
+    render(<PostComposer />);
+    expect(screen.getByRole("button", { name: "新しい鍵を作る" })).toBeInTheDocument();
+    act(() => {
+      generateAndStoreSecretKey();
+    });
+    expect(screen.getByLabelText("場所")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "新しい鍵を作る" })).not.toBeInTheDocument();
+  });
+
+  it("他のパネルで別の nsec が取り込まれると、投稿者の表示も切り替わる", async () => {
+    storeDummyKey();
+    render(<PostComposer />);
+    const before = await screen.findByText(/投稿者:/);
+    const otherSk = new Uint8Array(Array.from({ length: 32 }, (_, i) => i + 33));
+    const otherNsec = nip19.nsecEncode(otherSk);
+    const otherLabel = shortPubkey(getPublicKey(otherSk));
+    expect(before.textContent).not.toContain(otherLabel);
+    act(() => {
+      importNsec(otherNsec);
+    });
+    expect(await screen.findByText(new RegExp(`投稿者: ${otherLabel}`))).toBeInTheDocument();
   });
 
   it("「新しい鍵を作る」で鍵が保存され、投稿フォームに進む", () => {

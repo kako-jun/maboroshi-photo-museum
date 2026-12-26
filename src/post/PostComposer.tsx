@@ -46,6 +46,7 @@
 // 最初の位置」で、どちらも場所のピンとしてのみ使う）。
 
 import { useEffect, useRef, useState } from "react";
+import { notifyContentChanged } from "../browse/content-changed.ts";
 import { formatTakenDate, shortPubkey } from "../browse/parse.ts";
 import { loadDerivedPlaceLocations } from "../browse/place-location.ts";
 import { loadMergedPlacesShared, placePageHref } from "../browse/place-definitions.ts";
@@ -66,7 +67,7 @@ import { clipRectToImage } from "../revive/face-mask.ts";
 import { probeImageFile } from "./apply-face-mask.ts";
 import { readPhotoExif } from "./exif.ts";
 import AddPlaceForm from "./AddPlaceForm.tsx";
-import { KeySetup, NsecBackup, useNip07Available } from "./KeySetup.tsx";
+import { KeySetup, NsecBackup, useKeyChanged, useNip07Available } from "./KeySetup.tsx";
 import PlacePinPicker from "./PlacePinPicker.tsx";
 import { preprocessImage } from "./preprocess.ts";
 
@@ -171,6 +172,14 @@ function initialPlaceId(): string {
 export default function PostComposer() {
   const [keyReady, setKeyReady] = useState<boolean>(() => hasStoredKey() || isNip07Enabled());
   const [pubkey, setPubkey] = useState<string | null>(null);
+  // 他のパネル（マイページ等）で鍵が作られ・取り込まれ・切り替わったら、
+  // 鍵の状態をその場で読み直す（タブシェルではパネルが生き続けるため、
+  // マウント時の一度だけの判定では古い状態を表示し続けてしまう）。
+  const [keyVersion, setKeyVersion] = useState(0);
+  useKeyChanged(() => {
+    setKeyReady(hasStoredKey() || isNip07Enabled());
+    setKeyVersion((n) => n + 1);
+  });
   // 場所の選択肢は統合一覧（組み込み定義＋定義イベント）。取得が終わる
   // までは組み込み定義だけで描く。
   const [places, setPlaces] = useState<readonly Place[]>(PLACES);
@@ -283,7 +292,7 @@ export default function PostComposer() {
     return () => {
       cancelled = true;
     };
-  }, [keyReady]);
+  }, [keyReady, keyVersion]);
 
   // プレビュー URL の後片付け（アンマウント時）。
   useEffect(() => {
@@ -622,6 +631,9 @@ export default function PostComposer() {
       });
       const signed = await signTemplate(template);
       await publishEvent(signed);
+      // 投稿が公開されたら、他のパネル（場所のフィードやマイページの
+      // 自分の投稿）が表示時に読み直せるよう、内容の変更を通知する。
+      notifyContentChanged();
       if (showPinSection && placePin !== null) {
         // 自分の投稿でこの場所にピンが立った。以後の表示では欄を出さない
         // （導出の控えをその場で更新する）。

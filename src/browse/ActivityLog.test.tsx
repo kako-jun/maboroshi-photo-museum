@@ -2,17 +2,21 @@
 // 冒頭の要約行（協力の総数。スライス24でヒーローの協力ストリップから移設）と
 // 最近の動きの行の両方を見る。読み込み層（browse/place-feed）はモックし、
 // 島の表示分岐と導出の合成だけを見る。
-const { loadSharedMock } = vi.hoisted(() => ({
+const { loadSharedMock, invalidateMock } = vi.hoisted(() => ({
   loadSharedMock: vi.fn(),
+  invalidateMock: vi.fn(),
 }));
 
 vi.mock("./place-feed.ts", () => ({
   loadAllPlaceDataShared: loadSharedMock,
+  invalidateAllPlaceDataShared: invalidateMock,
 }));
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PLACES } from "../data/places.ts";
+import { PANEL_ACTIVATED_EVENT } from "../nav/tab-shell.ts";
+import { CONTENT_CHANGED_EVENT } from "./content-changed.ts";
 import ActivityLog from "./ActivityLog.tsx";
 import type { PhotoPost } from "./parse.ts";
 import type { PlacePosts } from "./place-feed.ts";
@@ -43,6 +47,47 @@ const BOB = "b".repeat(64);
 describe("ActivityLog", () => {
   beforeEach(() => {
     loadSharedMock.mockReset();
+    invalidateMock.mockClear();
+  });
+
+  it("他のパネルで投稿があれば、次に場所パネルが表示されたときに読み直す", async () => {
+    const v1 = new Map<string, PlacePosts>([
+      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 1, ALICE)] }],
+    ]);
+    const v2 = new Map<string, PlacePosts>([
+      [
+        "daiei-kanazawa",
+        {
+          posts: [
+            post("p1", "ありす", 100, 1, ALICE),
+            post("p2", "ぼぶ", 200, 1, BOB),
+          ],
+        },
+      ],
+    ]);
+    loadSharedMock
+      .mockResolvedValueOnce({ places: PLACES, byPlace: v1 })
+      .mockResolvedValue({ places: PLACES, byPlace: v2 });
+    const { container } = render(
+      <section data-tab-panel data-path="/" aria-hidden="true">
+        <ActivityLog />
+      </section>,
+    );
+    expect(await screen.findByText(/寄せました/)).toBeInTheDocument();
+    expect(screen.getByText("1人")).toBeInTheDocument();
+    expect(loadSharedMock).toHaveBeenCalledTimes(1);
+    act(() => {
+      window.dispatchEvent(new Event(CONTENT_CHANGED_EVENT));
+    });
+    expect(loadSharedMock).toHaveBeenCalledTimes(1);
+    const panel = container.querySelector('[data-tab-panel][data-path="/"]');
+    act(() => {
+      panel?.dispatchEvent(new Event(PANEL_ACTIVATED_EVENT, { bubbles: true }));
+    });
+    expect(invalidateMock).toHaveBeenCalled();
+    expect(await screen.findByText("2人")).toBeInTheDocument();
+    expect(await screen.findAllByText(/寄せました/)).toHaveLength(2);
+    expect(loadSharedMock).toHaveBeenCalledTimes(2);
   });
 
   it("取得が終わるまでは文言を出さず、窓に要約行と行の骨組みだけを出す", () => {

@@ -28,10 +28,11 @@ vi.mock("./PlacePinPicker.tsx", () => ({
   ),
 }));
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Place } from "../data/places.ts";
 import type { NostrEvent } from "../nostr/types.ts";
+import { generateAndStoreSecretKey } from "../nostr/keys.ts";
 import AddPlaceForm from "./AddPlaceForm.tsx";
 
 function storeDummyKey() {
@@ -50,6 +51,17 @@ describe("AddPlaceForm", () => {
     render(<AddPlaceForm />);
     expect(screen.getByRole("button", { name: "新しい鍵を作る" })).toBeInTheDocument();
     expect(screen.queryByLabelText("場所の名前")).not.toBeInTheDocument();
+  });
+
+  // スライス49のレビュー対応: 他のパネルで鍵が用意されたら、その場で
+  // 判定し直してフォームが開ける（鍵同期は PostComposer と同じ作法）。
+  it("他のパネルで鍵が作られると、追加フォームもその場で開ける", () => {
+    render(<AddPlaceForm />);
+    expect(screen.getByRole("button", { name: "新しい鍵を作る" })).toBeInTheDocument();
+    act(() => {
+      generateAndStoreSecretKey();
+    });
+    expect(screen.getByLabelText("場所の名前")).toBeInTheDocument();
   });
 
   it("名前を入れて追加すると、定義イベントが公開され、解釈済みの場所が onAdded に渡る", async () => {

@@ -8,6 +8,9 @@
 // 定義イベント」の統合（定義イベントの場所は、定義にピンが載っていれば
 // その座標で立つ）で、導出は読み込み時にリレーから投稿を取得して行う。
 // 取得に失敗した場合は、渡された定義（組み込み）の座標だけで描く。
+// 他のパネルで投稿・場所追加・場所編集があった場合は、次に地図パネルが
+// 表示されたタイミングで共有取得を無効化し、ピンを読み直す
+// （browse/content-changed.ts。ピンは専用レイヤーに載せて丸ごと差し替える）。
 // 座標のない場所は、地図下の一覧からのみ入れる。
 // 意匠は global.css の .map-* を使う。タイル自体は標準のまま、枠とピンで寄せる。
 //
@@ -20,11 +23,16 @@ import "leaflet/dist/leaflet.css";
 import { findPlace } from "../data/places.ts";
 import { PANEL_ACTIVATED_EVENT } from "../nav/tab-shell.ts";
 import type { Place } from "../data/places.ts";
+import { CONTENT_CHANGED_EVENT } from "./content-changed.ts";
 import { attachCooperativeGestures } from "./cooperative-gestures.ts";
 import { PIN_ICON_ANCHOR, PIN_ICON_HTML, PIN_ICON_SIZE } from "./pin-icon.ts";
 import { pinnablePlaces } from "./pinnable.ts";
 import { loadDerivedPlaceLocations } from "./place-location.ts";
-import { loadMergedPlacesShared, placePageHref } from "./place-definitions.ts";
+import {
+  invalidateMergedPlacesShared,
+  loadMergedPlacesShared,
+  placePageHref,
+} from "./place-definitions.ts";
 
 // 初期表示の中心と縮尺。最初の実座標として確認できた金沢・ダイエー跡
 // （data/places.ts の daiei-kanazawa の location）に寄せる。座標の正本は
@@ -45,21 +53,79 @@ export default function PlaceMap({ places }: { places: readonly Place[] }) {
     let map: import("leaflet").Map | undefined;
     let detachGestures: (() => void) | undefined;
     let detachActivated: (() => void) | undefined;
+    // 他のパネルで投稿・場所追加・場所編集があったか。あれば、次に
+    // 地図パネルが表示されたときにピンを読み直す（content-changed.ts）。
+    let contentDirty = false;
+    const onContentChanged = () => {
+      contentDirty = true;
+    };
+    window.addEventListener(CONTENT_CHANGED_EVENT, onContentChanged);
+    const detachContentChanged = () => {
+      window.removeEventListener(CONTENT_CHANGED_EVENT, onContentChanged);
+    };
 
     void (async () => {
       const L = await import("leaflet");
       if (cancelled || !containerRef.current) return;
 
       map = L.map(containerRef.current).setView(INITIAL_CENTER, INITIAL_ZOOM);
+      // ピンは専用のレイヤーグループに載せ、読み直しでは丸ごと差し替える。
+      const markerLayer = L.layerGroup().addTo(map);
+
+      // 統合した場所一覧と導出ピンからピンを描き直す。初期表示と、
+      // 内容が変わったあとのパネル表示時の両方で使う。
+      const loadMarkers = async (): Promise<void> => {
+        // 統合した場所一覧（定義イベントで追加された場所を含む）。取得に
+        // 失敗したら、渡された定義（組み込み）だけで描く。
+        const mergedPlaces = await loadMergedPlacesShared().catch(() => places);
+        if (cancelled || map === undefined) return;
+
+        // 投稿から導出されるピン（定義に座標の無い場所）。取得に失敗しても
+        // 地図自体は定義の座標だけで使えるため、失敗は握って定義だけに倒す。
+        const derived = await loadDerivedPlaceLocations().catch(
+          () => new Map<string, { lat: number; lng: number }>(),
+        );
+        if (cancelled || map === undefined) return;
+
+        markerLayer.clearLayers();
+        for (const { place, lat, lng } of pinnablePlaces(mergedPlaces, derived)) {
+          const icon = L.divIcon({
+            className: "map-pin",
+            html: PIN_ICON_HTML,
+            iconSize: PIN_ICON_SIZE,
+            iconAnchor: PIN_ICON_ANCHOR,
+            popupAnchor: [0, -36],
+          });
+          // ポップアップは DOM で組み立てる（場所名などを HTML 文字列に埋め込まない）。
+          const popup = document.createElement("div");
+          popup.className = "map-popup";
+          const name = document.createElement("strong");
+          name.textContent = place.name;
+          const era = document.createElement("span");
+          era.textContent = place.eraNote;
+          const link = document.createElement("a");
+          link.href = placePageHref(place);
+          link.textContent = "場所の画面へ";
+          popup.append(name, era, link);
+          markerLayer.addLayer(L.marker([lat, lng], { icon, title: place.name }).bindPopup(popup));
+        }
+      };
+
       // タブシェル（スライス49）の中では、パネルは画面外にある間も
       // 実寸を持つため、この初期化は本物の寸法で効く。それでも、
       // パネルが表示側に切り替わるタイミングでは invalidateSize で
       // 寸法を合わせ直す（フォント読み込み等で実寸が変わっていた
-      // 場合の保険）。シェルの外（場所ページ等）では通知は来ない。
+      // 場合の保険）。内容が変わっていれば、共有取得を無効化して
+      // ピンも読み直す。シェルの外（場所ページ等）では通知は来ない。
       const panel = containerRef.current.closest("[data-tab-panel]");
       if (panel) {
         const onActivated = () => {
           map?.invalidateSize();
+          if (contentDirty) {
+            contentDirty = false;
+            invalidateMergedPlacesShared();
+            void loadMarkers();
+          }
         };
         panel.addEventListener(PANEL_ACTIVATED_EVENT, onActivated);
         detachActivated = () => {
@@ -82,45 +148,14 @@ export default function PlaceMap({ places }: { places: readonly Place[] }) {
           '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       }).addTo(map);
 
-      // 統合した場所一覧（定義イベントで追加された場所を含む）。取得に
-      // 失敗したら、渡された定義（組み込み）だけで描く。
-      const mergedPlaces = await loadMergedPlacesShared().catch(() => places);
-      if (cancelled || map === undefined) return;
-
-      // 投稿から導出されるピン（定義に座標の無い場所）。取得に失敗しても
-      // 地図自体は定義の座標だけで使えるため、失敗は握って定義だけに倒す。
-      const derived = await loadDerivedPlaceLocations().catch(
-        () => new Map<string, { lat: number; lng: number }>(),
-      );
-      if (cancelled || map === undefined) return;
-
-      for (const { place, lat, lng } of pinnablePlaces(mergedPlaces, derived)) {
-        const icon = L.divIcon({
-          className: "map-pin",
-          html: PIN_ICON_HTML,
-          iconSize: PIN_ICON_SIZE,
-          iconAnchor: PIN_ICON_ANCHOR,
-          popupAnchor: [0, -36],
-        });
-        // ポップアップは DOM で組み立てる（場所名などを HTML 文字列に埋め込まない）。
-        const popup = document.createElement("div");
-        popup.className = "map-popup";
-        const name = document.createElement("strong");
-        name.textContent = place.name;
-        const era = document.createElement("span");
-        era.textContent = place.eraNote;
-        const link = document.createElement("a");
-        link.href = placePageHref(place);
-        link.textContent = "場所の画面へ";
-        popup.append(name, era, link);
-        L.marker([lat, lng], { icon, title: place.name }).addTo(map).bindPopup(popup);
-      }
+      await loadMarkers();
     })();
 
     return () => {
       cancelled = true;
       detachGestures?.();
       detachActivated?.();
+      detachContentChanged();
       map?.remove();
     };
   }, [places]);

@@ -29,10 +29,11 @@ vi.mock("./PlacePinPicker.tsx", () => ({
   ),
 }));
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Place } from "../data/places.ts";
 import type { NostrEvent } from "../nostr/types.ts";
+import { generateAndStoreSecretKey } from "../nostr/keys.ts";
 import EditPlaceForm from "./EditPlaceForm.tsx";
 
 const PLACE: Place = {
@@ -60,6 +61,17 @@ describe("EditPlaceForm", () => {
     render(<EditPlaceForm place={PLACE} />);
     expect(screen.getByRole("button", { name: "新しい鍵を作る" })).toBeInTheDocument();
     expect(screen.queryByLabelText("場所の名前")).not.toBeInTheDocument();
+  });
+
+  // スライス49のレビュー対応: 他のパネルで鍵が用意されたら、その場で
+  // 判定し直してフォームが開ける（AddPlaceForm と同じ作法）。
+  it("他のパネルで鍵が作られると、編集フォームもその場で開ける", () => {
+    render(<EditPlaceForm place={PLACE} />);
+    expect(screen.getByRole("button", { name: "新しい鍵を作る" })).toBeInTheDocument();
+    act(() => {
+      generateAndStoreSecretKey();
+    });
+    expect(screen.getByLabelText("場所の名前")).toBeInTheDocument();
   });
 
   it("場所の現在の値（名前・時代メモ・ピン）が初期値として出る", () => {

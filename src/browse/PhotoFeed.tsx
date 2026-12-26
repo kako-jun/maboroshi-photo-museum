@@ -7,6 +7,7 @@
 // 写真は元の色のまま出す（灰色化しない）。意匠は global.css の .feed-* を使う。
 
 import { useEffect, useState } from "react";
+import { usePanelContentRefresh } from "./content-changed.ts";
 import { loadFeedPosts } from "./feed.ts";
 import type { PhotoPost } from "./parse.ts";
 
@@ -19,9 +20,13 @@ export default function PhotoFeed() {
   const [state, setState] = useState<FeedState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
+  // 他のパネルで投稿があれば、次にこのパネルが表示されたときに読み直す。
+  usePanelContentRefresh("/", () => setAttempt((n) => n + 1));
+
   useEffect(() => {
     let cancelled = false;
-    setState({ status: "loading" });
+    // 表示済みのデータを読み直す間は、前の表示を保つ（PlaceCards と同じ作法）。
+    setState((prev) => (prev.status === "ready" ? prev : { status: "loading" }));
     loadFeedPosts()
       .then((posts) => {
         if (!cancelled) setState({ status: "ready", posts });
