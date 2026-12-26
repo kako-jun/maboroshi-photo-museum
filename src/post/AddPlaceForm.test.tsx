@@ -93,7 +93,7 @@ describe("AddPlaceForm", () => {
     expect(added?.eraNote).toBe("1998年閉店");
     // 完了表示には投稿画面と場所ページへの導線が出る
     expect(screen.getByText("場所を追加しました。")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "この場所に写真を投稿する" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "この場所に投稿する" })).toHaveAttribute(
       "href",
       `/post/?place=${published.id}`,
     );

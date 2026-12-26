@@ -2,6 +2,9 @@
 // その場所の写真投稿を取得し、集まり具合（集まった写真の枚数・協力者数、
 // 実投稿から算出）と写真一覧を出す。進み具合は写真の枚数で出す
 // （面の充足で測る仕様は 2026-12-24 に全廃）。
+// 生成物（AI 生成の画像・動画、スライス50）は写真とは分けて下の
+// 「生成された姿」の区画に出し、集まり具合には数えない。生成が
+// 0件の場所では区画自体を出さない。
 // 読み込み中／0件／取得失敗の3状態は PhotoFeed と同じ流儀。
 // 読み込み中は文言を出さず、実表示と同じ構造の骨組み（集まり具合＋写真領域の
 // 予約箱）を出す。取得に失敗したら骨組みはやめ、失敗表示に切り替える
@@ -13,6 +16,7 @@
 import { useEffect, useState } from "react";
 import type { Place } from "../data/places.ts";
 import { summarizePlaceGathering } from "./gathering.ts";
+import MediaCard from "./MediaCard.tsx";
 import { loadPlacePosts, type PlacePosts } from "./place-feed.ts";
 import PlaceMiniMap from "./PlaceMiniMap.tsx";
 
@@ -66,7 +70,7 @@ export default function PlaceDetail({ place }: { place: Place }) {
     );
   }
 
-  const { posts, location } = state.data;
+  const { posts, generatedPosts, location } = state.data;
   const gathering = summarizePlaceGathering(posts);
 
   return (
@@ -101,7 +105,8 @@ export default function PlaceDetail({ place }: { place: Place }) {
         </div>
       </section>
 
-      <h2 className="place-section-title">この場所の写真</h2>
+      <h2 className="place-section-title">集まった写真</h2>
+      <p className="place-section-note">投稿された本物の写真です。この場所の記録になります。</p>
 
       {posts.length === 0 ? (
         <p className="feed-status">
@@ -110,18 +115,23 @@ export default function PlaceDetail({ place }: { place: Place }) {
       ) : (
         <div className="feed-grid">
           {posts.map((post) => (
-            <article className="feed-card" key={post.id}>
-              {post.imageUrls.map((url) => (
-                <img key={url} src={url} alt={post.caption || "集まった写真"} loading="lazy" />
-              ))}
-              {post.caption !== "" && <p className="feed-caption">{post.caption}</p>}
-              <p className="feed-meta">
-                {post.authorLabel} ／ {post.dateLabel}
-                {post.takenLabel !== null && <> ／ {post.takenLabel}</>}
-              </p>
-            </article>
+            <MediaCard key={post.id} post={post} imageAlt="集まった写真" />
           ))}
         </div>
+      )}
+
+      {generatedPosts.length > 0 && (
+        <>
+          <h2 className="place-section-title">生成された姿</h2>
+          <p className="place-section-note">
+            集まった写真をもとに、みんながAIで生成した画像・動画です。写真とは分けて並び、1点ごとに「AI生成」の印が付きます。
+          </p>
+          <div className="feed-grid">
+            {generatedPosts.map((post) => (
+              <MediaCard key={post.id} post={post} imageAlt="生成された姿" />
+            ))}
+          </div>
+        </>
       )}
     </>
   );
@@ -147,7 +157,7 @@ export function GatheringSkeleton() {
 
 /**
  * 場所ページの実データ欄の骨組み一式（スライス21）。定義でピンが判明している
- * 場所はピンの欄（地図の箱）も先に確保し、集まり具合と「この場所の写真」の
+ * 場所はピンの欄（地図の箱）も先に確保し、集まり具合と「集まった写真」の
  * 見出しまでを実表示と同じ並びで置く。写真領域そのものは呼び出し側が
  * .feed-reserve の箱で確保する。
  */
@@ -164,7 +174,7 @@ function PlaceDetailSkeleton({ place }: { place: Place }) {
         </section>
       )}
       <GatheringSkeleton />
-      <h2 className="place-section-title">この場所の写真</h2>
+      <h2 className="place-section-title">集まった写真</h2>
     </>
   );
 }

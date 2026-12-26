@@ -86,7 +86,7 @@ export default function DynamicPlacePage() {
         </header>
         <div className="post-cta skel-cta" />
         <GatheringSkeleton />
-        <h2 className="place-section-title">この場所の写真</h2>
+        <h2 className="place-section-title">集まった写真</h2>
         <div className="feed-status feed-reserve">
           <span className="skel skel-feed-line" style={{ width: "82%" }} />
           <span className="skel skel-feed-line" style={{ width: "64%" }} />
@@ -139,7 +139,7 @@ export default function DynamicPlacePage() {
 
       <a className="post-cta" href={`/post/?place=${place.id}`}>
         <svg width="25" height="18" viewBox="0 0 30 22" fill="none" aria-hidden="true"><rect x="1.5" y="5" width="27" height="15.5" rx="3.5" stroke="#3a2703" stroke-width="2.4"/><path d="M10 5L12.2 1.5H17.8L20 5" stroke="#3a2703" stroke-width="2.4" stroke-linejoin="round"/><circle cx="15" cy="12.8" r="4.4" stroke="#3a2703" stroke-width="2.4"/></svg>
-        この場所に写真を投稿する
+        この場所に投稿する
       </a>
 
       {editable &&

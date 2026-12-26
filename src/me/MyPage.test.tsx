@@ -52,9 +52,18 @@ const POST: PhotoPost = {
   pubkey: FIXED_PUBKEY,
   authorLabel: "01234567…cdef",
   createdAt: 1766625000,
-  dateLabel: "2026年12月24日 10:30",
+  dateLabel: "2026年12月24日",
   caption: "閉店した駅前食堂",
   imageUrls: ["https://example.com/shop.jpg"],
+  media: [
+    {
+      url: "https://example.com/shop.jpg",
+      mime: "image/jpeg",
+      isVideo: false,
+      durationSec: null,
+    },
+  ],
+  generated: false,
   takenDates: [null],
   takenLabel: null,
 };
@@ -115,7 +124,7 @@ describe("MyPage", () => {
     const img = await screen.findByRole("img");
     expect(img).toHaveAttribute("src", "https://example.com/shop.jpg");
     expect(screen.getByText("閉店した駅前食堂")).toBeInTheDocument();
-    expect(screen.getByText("2026年12月24日 10:30")).toBeInTheDocument();
+    expect(screen.getByText("2026年12月24日")).toBeInTheDocument();
   });
 
   it("kind:0 に自分の名前があれば、公開鍵と併せて表示名を出す", async () => {

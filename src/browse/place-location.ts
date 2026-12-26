@@ -25,7 +25,7 @@ import { findPlace, type Place, type PlaceLocation } from "../data/places.ts";
 import { fetchTaggedEvents } from "../nostr/client.ts";
 import { parsePlaceLocationValue } from "../nostr/place-location.ts";
 import type { NostrEvent } from "../nostr/types.ts";
-import { firstTagValue, parsePhotoPost } from "./parse.ts";
+import { firstTagValue, isGeneratedPost, parsePhotoPost } from "./parse.ts";
 import { latestPlaceEdits } from "./place-edits.ts";
 
 /**
@@ -35,10 +35,13 @@ import { latestPlaceEdits } from "./place-edits.ts";
  *   あり、座標が検証を通る場合だけ候補にする。
  * - ピンは写真投稿に乗せて残す規約のため、写真として表示できない投稿
  *   （画像の無い投稿）は候補にしない（場所の投稿の数え方と揃える）。
+ * - 生成物の投稿は候補にしない（ピンは写真の投稿で採用するもの。
+ *   生成物にはピンを残さない規約でもある。スライス50）。
  */
 export function eventPlaceLocation(
   event: NostrEvent,
 ): { placeId: string; location: PlaceLocation } | null {
+  if (isGeneratedPost(event)) return null;
   const placeId = firstTagValue(event, "place");
   if (placeId === null) return null;
   const raw = firstTagValue(event, "place-location");

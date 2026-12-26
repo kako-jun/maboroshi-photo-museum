@@ -34,9 +34,18 @@ const POST: PhotoPost = {
   pubkey: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   authorLabel: "01234567…cdef",
   createdAt: 1766625000,
-  dateLabel: "2026年12月24日 10:30",
+  dateLabel: "2026年12月24日",
   caption: "閉店した駅前食堂",
   imageUrls: ["https://example.com/shop.jpg"],
+  media: [
+    {
+      url: "https://example.com/shop.jpg",
+      mime: "image/jpeg",
+      isVideo: false,
+      durationSec: null,
+    },
+  ],
+  generated: false,
   takenDates: [null],
   takenLabel: null,
 };
@@ -53,12 +62,12 @@ describe("PlaceDetail", () => {
     expect(screen.queryByText(/集めています/)).not.toBeInTheDocument();
     // 集まり具合の箱・写真領域の予約箱が先に確保される
     expect(container.querySelector(".place-gathering")).not.toBeNull();
-    expect(screen.getByText("この場所の写真")).toBeInTheDocument();
+    expect(screen.getByText("集まった写真")).toBeInTheDocument();
     expect(container.querySelector(".feed-reserve .skel")).not.toBeNull();
   });
 
   it("0件なら写真0枚と「まだ集まっていない」旨を出す", async () => {
-    loadPlacePostsMock.mockResolvedValue({ posts: [] });
+    loadPlacePostsMock.mockResolvedValue({ posts: [], generatedPosts: [] });
     const { container } = render(<PlaceDetail place={DEFINITION} />);
     expect(await screen.findByText(/この場所の写真はまだ集まっていません/)).toBeInTheDocument();
     expect(container.querySelector(".place-gathering")?.textContent).toContain("集まった写真 0枚");
@@ -88,7 +97,7 @@ describe("PlaceDetail", () => {
   it("再読み込みボタンで取得を再実行し、成功すれば写真を出す", async () => {
     loadPlacePostsMock
       .mockRejectedValueOnce(new Error("no relay reachable"))
-      .mockResolvedValue({ posts: [POST] });
+      .mockResolvedValue({ posts: [POST], generatedPosts: [] });
     render(<PlaceDetail place={DEFINITION} />);
     const button = await screen.findByRole("button", { name: "もう一度読み込む" });
     fireEvent.click(button);
@@ -99,7 +108,7 @@ describe("PlaceDetail", () => {
   });
 
   it("投稿があれば写真と、集まった写真の枚数を出す", async () => {
-    loadPlacePostsMock.mockResolvedValue({ posts: [POST] });
+    loadPlacePostsMock.mockResolvedValue({ posts: [POST], generatedPosts: [] });
     const { container } = render(<PlaceDetail place={DEFINITION} />);
     const img = await screen.findByRole("img");
     expect(img).toHaveAttribute("src", "https://example.com/shop.jpg");
@@ -113,14 +122,14 @@ describe("PlaceDetail", () => {
       imageUrls: ["https://example.com/a.jpg", "https://example.com/b.jpg"],
       takenDates: [null, null],
     };
-    loadPlacePostsMock.mockResolvedValue({ posts: [POST, twoImages] });
+    loadPlacePostsMock.mockResolvedValue({ posts: [POST, twoImages], generatedPosts: [] });
     const { container } = render(<PlaceDetail place={DEFINITION} />);
     expect(await screen.findByText(/さんが写真を寄せました/)).toBeInTheDocument();
     expect(container.querySelector(".place-gathering")?.textContent).toContain("集まった写真 3枚");
   });
 
   it("協力者数と最新の寄せ手を出す（0件なら写真を募集中）", async () => {
-    loadPlacePostsMock.mockResolvedValue({ posts: [POST] });
+    loadPlacePostsMock.mockResolvedValue({ posts: [POST], generatedPosts: [] });
     const { container, unmount } = render(<PlaceDetail place={DEFINITION} />);
     expect(
       await screen.findByText(/01234567…cdefさんが写真を寄せました/),
@@ -129,7 +138,7 @@ describe("PlaceDetail", () => {
     expect(container.querySelector(".place-coop")?.textContent).toContain("1人が協力中");
     unmount();
 
-    loadPlacePostsMock.mockResolvedValue({ posts: [] });
+    loadPlacePostsMock.mockResolvedValue({ posts: [], generatedPosts: [] });
     render(<PlaceDetail place={DEFINITION} />);
     expect(await screen.findByText("写真を募集中")).toBeInTheDocument();
   });
@@ -137,6 +146,7 @@ describe("PlaceDetail", () => {
   it("ピン（解決された座標）があれば小地図と座標を出す", async () => {
     loadPlacePostsMock.mockResolvedValue({
       posts: [POST],
+      generatedPosts: [],
       location: { lat: 36.5713, lng: 136.6547 },
     });
     render(<PlaceDetail place={DEFINITION} />);
@@ -148,10 +158,74 @@ describe("PlaceDetail", () => {
   });
 
   it("ピンが無ければピンの欄を出さない", async () => {
-    loadPlacePostsMock.mockResolvedValue({ posts: [POST] });
+    loadPlacePostsMock.mockResolvedValue({ posts: [POST], generatedPosts: [] });
     render(<PlaceDetail place={DEFINITION} />);
     expect(await screen.findByRole("img")).toBeInTheDocument();
     expect(screen.queryByText("場所のピン")).not.toBeInTheDocument();
     expect(screen.queryByTestId("place-mini-map")).not.toBeInTheDocument();
+  });
+
+  it("生成物があれば「生成された姿」の区画を写真と分けて出し、集まり具合には数えない", async () => {
+    const generatedPost: PhotoPost = {
+      ...POST,
+      id: "gen-1",
+      caption: "AIで蘇らせた姿",
+      imageUrls: ["https://example.com/gen.jpg"],
+      media: [
+        {
+          url: "https://example.com/gen.jpg",
+          mime: "image/jpeg",
+          isVideo: false,
+          durationSec: null,
+        },
+      ],
+      generated: true,
+    };
+    loadPlacePostsMock.mockResolvedValue({
+      posts: [POST],
+      generatedPosts: [generatedPost],
+    });
+    const { container } = render(<PlaceDetail place={DEFINITION} />);
+    expect(await screen.findByText("生成された姿")).toBeInTheDocument();
+    expect(screen.getByText("AI生成")).toBeInTheDocument();
+    expect(screen.getByText("AIで蘇らせた姿")).toBeInTheDocument();
+    // 集まり具合は写真だけを数える（生成物は含めない）
+    expect(container.querySelector(".place-gathering")?.textContent).toContain("集まった写真 1枚");
+  });
+
+  it("生成物が0件なら「生成された姿」の区画自体を出さない", async () => {
+    loadPlacePostsMock.mockResolvedValue({ posts: [POST], generatedPosts: [] });
+    render(<PlaceDetail place={DEFINITION} />);
+    expect(await screen.findByRole("img")).toBeInTheDocument();
+    expect(screen.queryByText("生成された姿")).not.toBeInTheDocument();
+    expect(screen.queryByText("AI生成")).not.toBeInTheDocument();
+  });
+
+  it("生成物の動画は video で出し、時間チップを重ねる", async () => {
+    const generatedVideo: PhotoPost = {
+      ...POST,
+      id: "gen-video",
+      caption: "",
+      imageUrls: ["https://example.com/movie.mp4"],
+      media: [
+        {
+          url: "https://example.com/movie.mp4",
+          mime: "video/mp4",
+          isVideo: true,
+          durationSec: 12,
+        },
+      ],
+      generated: true,
+    };
+    loadPlacePostsMock.mockResolvedValue({
+      posts: [],
+      generatedPosts: [generatedVideo],
+    });
+    const { container } = render(<PlaceDetail place={DEFINITION} />);
+    expect(await screen.findByText("生成された姿")).toBeInTheDocument();
+    const video = container.querySelector("video");
+    expect(video).not.toBeNull();
+    expect(video).toHaveAttribute("src", "https://example.com/movie.mp4");
+    expect(screen.getByText("▶ 0:12")).toBeInTheDocument();
   });
 });

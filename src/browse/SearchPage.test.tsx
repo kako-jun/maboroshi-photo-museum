@@ -29,9 +29,18 @@ const POST: PhotoPost = {
   pubkey: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   authorLabel: "01234567…cdef",
   createdAt: 1766625000,
-  dateLabel: "2026年12月24日 10:30",
+  dateLabel: "2026年12月24日",
   caption: "ダイエーの屋上から",
   imageUrls: ["https://example.com/daiei.jpg"],
+  media: [
+    {
+      url: "https://example.com/daiei.jpg",
+      mime: "image/jpeg",
+      isVideo: false,
+      durationSec: null,
+    },
+  ],
+  generated: false,
   takenDates: [null],
   takenLabel: null,
 };

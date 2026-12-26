@@ -18,6 +18,7 @@
 import { useEffect, useRef, useState } from "react";
 import { nip19 } from "nostr-tools";
 import { usePanelContentRefresh } from "../browse/content-changed.ts";
+import MediaCard from "../browse/MediaCard.tsx";
 import { loadOwnPosts } from "../browse/own-feed.ts";
 import type { PhotoPost } from "../browse/parse.ts";
 import { loadOwnDisplayName, saveDisplayName } from "../browse/profiles.ts";
@@ -505,16 +506,12 @@ function OwnPosts({ pubkey, reloadKey }: { pubkey: string; reloadKey: number }) 
   return (
     <div className="feed-grid">
       {state.posts.map((post) => (
-        <article className="feed-card" key={post.id}>
-          {post.imageUrls.map((url) => (
-            <img key={url} src={url} alt={post.caption || "自分の投稿した写真"} loading="lazy" />
-          ))}
-          {post.caption !== "" && <p className="feed-caption">{post.caption}</p>}
-          <p className="feed-meta">
-            {post.dateLabel}
-            {post.takenLabel !== null && <> ／ {post.takenLabel}</>}
-          </p>
-        </article>
+        <MediaCard
+          key={post.id}
+          post={post}
+          showAuthor={false}
+          imageAlt="自分の投稿した写真"
+        />
       ))}
     </div>
   );

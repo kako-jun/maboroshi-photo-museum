@@ -77,8 +77,13 @@ export default function PhotoFeed() {
           ))}
           {post.caption !== "" && <p className="feed-caption">{post.caption}</p>}
           <p className="feed-meta">
+            {post.takenLabel !== null && (
+              <>
+                <span className="feed-taken">{post.takenLabel}</span>
+                {" ／ "}
+              </>
+            )}
             {post.authorLabel} ／ {post.dateLabel}
-            {post.takenLabel !== null && <> ／ {post.takenLabel}</>}
           </p>
         </article>
       ))}

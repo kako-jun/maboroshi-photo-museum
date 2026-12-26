@@ -57,6 +57,12 @@ vi.mock("./exif.ts", () => ({
   readPhotoExif: vi.fn(async () => ({ takenDate: null, gps: null })),
 }));
 
+// 動画の長さ読み取りも差し替える。既定は 12 秒。読み取りそのものの
+// 正しさはブラウザのメタデータ依存のため、ここでは材料の受け渡しだけを見る。
+vi.mock("./video-duration.ts", () => ({
+  readVideoDurationSec: vi.fn(async () => 12),
+}));
+
 // 地図ピッカー（Leaflet）も差し替える: ボタンで固定の座標を親へ渡すだけの
 // 替え玉にする。Leaflet の操作そのものは扱わない（PlaceMap と同じく、
 // 座標の検証・導出の正しさは nostr/place-location と browse/place-location
@@ -679,7 +685,7 @@ describe("PostComposer", () => {
     expect(publishMock).toHaveBeenCalledTimes(1);
   });
 
-  it("EXIF に日付があれば撮影日の初期値として採用され、投稿すると imeta の taken に載る", async () => {
+  it("EXIF に日付があれば年だけを撮影年の初期値として採用され、投稿すると imeta の taken に年だけ載る", async () => {
     storeDummyKey();
     exifMock.mockResolvedValue({ takenDate: "1995-05-01", gps: null });
     render(<PostComposer />);
@@ -689,11 +695,11 @@ describe("PostComposer", () => {
       target: { files: [file] },
     });
 
-    const dateInput = screen.getByLabelText("写真 1 の撮影日") as HTMLInputElement;
+    const dateInput = screen.getByLabelText("写真 1 の撮影年") as HTMLInputElement;
     await waitFor(() => {
-      expect(dateInput.value).toBe("1995-05-01");
+      expect(dateInput.value).toBe("1995");
     });
-    expect(screen.getByText("EXIF の日付を使っています。")).toBeInTheDocument();
+    expect(screen.getByText("EXIF の年を使っています。")).toBeInTheDocument();
 
     await waitForDetectionDone();
     fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
@@ -705,11 +711,11 @@ describe("PostComposer", () => {
       "imeta",
       "url https://image.nostr.build/uploaded.jpg",
       "m image/jpeg",
-      "taken 1995-05-01",
+      "taken 1995",
     ]);
   });
 
-  it("撮影日を手入力すると、その日付で投稿される（EXIF が無くても付けられる）", async () => {
+  it("撮影年を手入力すると、その年で投稿される（EXIF が無くても付けられる）", async () => {
     storeDummyKey();
     render(<PostComposer />);
 
@@ -718,10 +724,10 @@ describe("PostComposer", () => {
       target: { files: [file] },
     });
 
-    const dateInput = screen.getByLabelText("写真 1 の撮影日") as HTMLInputElement;
+    const dateInput = screen.getByLabelText("写真 1 の撮影年") as HTMLInputElement;
     expect(dateInput.value).toBe("");
-    fireEvent.change(dateInput, { target: { value: "1998-10-31" } });
-    expect(dateInput.value).toBe("1998-10-31");
+    fireEvent.change(dateInput, { target: { value: "1998" } });
+    expect(dateInput.value).toBe("1998");
 
     await waitForDetectionDone();
     fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
@@ -733,11 +739,11 @@ describe("PostComposer", () => {
       "imeta",
       "url https://image.nostr.build/uploaded.jpg",
       "m image/jpeg",
-      "taken 1998-10-31",
+      "taken 1998",
     ]);
   });
 
-  it("撮影日を空にすると taken は付かない（必須ではない）", async () => {
+  it("撮影年を空にすると taken は付かない（必須ではない）", async () => {
     storeDummyKey();
     exifMock.mockResolvedValue({ takenDate: "1995-05-01", gps: null });
     render(<PostComposer />);
@@ -747,9 +753,9 @@ describe("PostComposer", () => {
       target: { files: [file] },
     });
 
-    const dateInput = screen.getByLabelText("写真 1 の撮影日") as HTMLInputElement;
+    const dateInput = screen.getByLabelText("写真 1 の撮影年") as HTMLInputElement;
     await waitFor(() => {
-      expect(dateInput.value).toBe("1995-05-01");
+      expect(dateInput.value).toBe("1995");
     });
     fireEvent.change(dateInput, { target: { value: "" } });
     expect(dateInput.value).toBe("");
@@ -767,7 +773,35 @@ describe("PostComposer", () => {
     ]);
   });
 
-  it("EXIF の到着前に手入力したら上書きされず、ボタンで EXIF の日付に切り替えられる", async () => {
+  it("撮影年が4桁でない入力だと注意が出て、投稿は撮影年なしでそのまま進む", async () => {
+    storeDummyKey();
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+
+    const dateInput = screen.getByLabelText("写真 1 の撮影年") as HTMLInputElement;
+    expect(screen.queryByText(/年は4桁で入力してください/)).not.toBeInTheDocument();
+    fireEvent.change(dateInput, { target: { value: "199" } });
+    expect(screen.getByText(/年は4桁で入力してください/)).toBeInTheDocument();
+
+    // 注意が出ても投稿自体は止まらず、taken 無しで投稿される。
+    await waitForDetectionDone();
+    fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    const published = publishMock.mock.calls[0]?.[0] as NostrEvent;
+    expect(published.tags).toContainEqual([
+      "imeta",
+      "url https://image.nostr.build/uploaded.jpg",
+      "m image/jpeg",
+    ]);
+  });
+
+  it("EXIF の到着前に手入力したら上書きされず、ボタンで EXIF の年に切り替えられる", async () => {
     storeDummyKey();
     let resolveExif: ((exif: { takenDate: string | null; gps: null }) => void) | undefined;
     exifMock.mockImplementation(
@@ -783,20 +817,80 @@ describe("PostComposer", () => {
       target: { files: [file] },
     });
 
-    const dateInput = screen.getByLabelText("写真 1 の撮影日") as HTMLInputElement;
-    fireEvent.change(dateInput, { target: { value: "2000-01-01" } });
-    expect(dateInput.value).toBe("2000-01-01");
+    const dateInput = screen.getByLabelText("写真 1 の撮影年") as HTMLInputElement;
+    fireEvent.change(dateInput, { target: { value: "2000" } });
+    expect(dateInput.value).toBe("2000");
 
-    // EXIF が遅れて届いても、手入力した日付は上書きされない。
+    // EXIF が遅れて届いても、手入力した年は上書きされない。
     resolveExif?.({ takenDate: "1995-05-01", gps: null });
     const useExif = await screen.findByRole("button", {
-      name: "EXIF の日付（1995年5月1日）を使う",
+      name: "EXIF の年（1995年）を使う",
     });
-    expect(dateInput.value).toBe("2000-01-01");
+    expect(dateInput.value).toBe("2000");
 
     fireEvent.click(useExif);
-    expect(dateInput.value).toBe("1995-05-01");
-    expect(screen.getByText("EXIF の日付を使っています。")).toBeInTheDocument();
+    expect(dateInput.value).toBe("1995");
+    expect(screen.getByText("EXIF の年を使っています。")).toBeInTheDocument();
+  });
+
+  it("生成（AI）を選ぶと、前処理なしでそのまま送られ、印付きで公開される", async () => {
+    storeDummyKey();
+    render(<PostComposer />);
+
+    fireEvent.click(screen.getByRole("button", { name: "生成（AI）" }));
+    expect(
+      screen.getByText(/AIで生成した画像・動画は、場所のページで写真とは分け/),
+    ).toBeInTheDocument();
+
+    const file = new File([new Uint8Array([1])], "gen.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("画像・動画を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    // 写真向けの前処理・検出・EXIF は生成物には一切かからない
+    expect(preprocessMock).not.toHaveBeenCalled();
+    expect(probeMock).not.toHaveBeenCalled();
+    expect(exifMock).not.toHaveBeenCalled();
+    // アップロードは元のファイルのまま
+    expect(uploadMock).toHaveBeenCalledWith(file);
+    const published = publishMock.mock.calls[0]?.[0] as NostrEvent;
+    expect(published.tags).toContainEqual(["generated", "ai"]);
+    // 生成物には撮影年（taken）もピン（place-location）も付かない
+    const imeta = published.tags.find((tag) => tag[0] === "imeta");
+    expect(imeta?.some((part) => part.startsWith("taken "))).toBe(false);
+    expect(published.tags.some((tag) => tag[0] === "place-location")).toBe(false);
+  });
+
+  it("生成の動画は imeta に duration が載り、MIME はアップロード結果を使う", async () => {
+    storeDummyKey();
+    uploadMock.mockResolvedValueOnce({
+      url: "https://image.nostr.build/movie.mp4",
+      mime: "video/mp4",
+    });
+    render(<PostComposer />);
+
+    fireEvent.click(screen.getByRole("button", { name: "生成（AI）" }));
+    const file = new File([new Uint8Array([1])], "movie.mp4", { type: "video/mp4" });
+    fireEvent.change(screen.getByLabelText("画像・動画を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    const published = publishMock.mock.calls[0]?.[0] as NostrEvent;
+    expect(published.tags).toContainEqual(["generated", "ai"]);
+    expect(published.tags).toContainEqual([
+      "imeta",
+      "url https://image.nostr.build/movie.mp4",
+      "m video/mp4",
+      "duration 12",
+    ]);
   });
 
   it("publish に失敗したらエラーを出し、フォームは残る", async () => {

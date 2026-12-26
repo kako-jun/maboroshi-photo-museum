@@ -34,7 +34,7 @@ describe("DynamicPlacePage", () => {
   beforeEach(() => {
     loadMergedPlacesMock.mockReset();
     loadPlacePostsMock.mockReset();
-    loadPlacePostsMock.mockResolvedValue({ posts: [], });
+    loadPlacePostsMock.mockResolvedValue({ posts: [], generatedPosts: [] });
     window.history.replaceState(null, "", "/place/");
   });
 
@@ -44,7 +44,7 @@ describe("DynamicPlacePage", () => {
     render(<DynamicPlacePage />);
     expect(await screen.findByRole("heading", { name: "旧・山田商店" })).toBeInTheDocument();
     expect(screen.getByText("1998年閉店")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /この場所に写真を投稿する/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /この場所に投稿する/ })).toHaveAttribute(
       "href",
       `/post/?place=${ADDED_PLACE.id}`,
     );

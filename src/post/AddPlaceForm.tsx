@@ -106,7 +106,7 @@ export default function AddPlaceForm({
         </p>
         <p>
           <a className="post-place-link" href={`/post/?place=${place.id}`}>
-            この場所に写真を投稿する
+            この場所に投稿する
           </a>
         </p>
         <p>

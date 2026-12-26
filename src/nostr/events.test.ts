@@ -63,19 +63,19 @@ describe("buildPhotoPostTemplate", () => {
     expect(ev.tags).toContainEqual(["imeta", `url ${IMG1}`]);
   });
 
-  it("撮影日があれば imeta に taken を載せる（写真ごとに付けられる）", () => {
+  it("撮影年があれば imeta に taken を年だけ（YYYY）で載せる（写真ごとに付けられる）", () => {
     const ev = buildPhotoPostTemplate({
       placeId: "daiei-kanazawa",
       images: [
-        { url: IMG1, mime: "image/jpeg", date: "1995-05-01" },
-        { url: IMG2, date: "1998-10-31" },
+        { url: IMG1, mime: "image/jpeg", date: "1995" },
+        { url: IMG2, date: "1998" },
       ],
     });
-    expect(ev.tags).toContainEqual(["imeta", `url ${IMG1}`, "m image/jpeg", "taken 1995-05-01"]);
-    expect(ev.tags).toContainEqual(["imeta", `url ${IMG2}`, "taken 1998-10-31"]);
+    expect(ev.tags).toContainEqual(["imeta", `url ${IMG1}`, "m image/jpeg", "taken 1995"]);
+    expect(ev.tags).toContainEqual(["imeta", `url ${IMG2}`, "taken 1998"]);
   });
 
-  it("撮影日が無ければ taken を載せない", () => {
+  it("撮影年が無ければ taken を載せない", () => {
     const ev = buildPhotoPostTemplate({
       placeId: "saigawa-pool",
       images: [{ url: IMG1, mime: "image/jpeg" }],
@@ -83,13 +83,59 @@ describe("buildPhotoPostTemplate", () => {
     expect(ev.tags).toContainEqual(["imeta", `url ${IMG1}`, "m image/jpeg"]);
   });
 
-  it("不正な撮影日は保存しない（形式違い・存在しない日付）", () => {
-    for (const date of ["1995/05/01", "2023-02-29", "1995-05-01 12:00:00", ""]) {
+  it("不正な撮影年は保存しない（完全な日付・形式違い・空）", () => {
+    // 保存は年だけが正本（スライス50）。完全な日付が渡されても載せない。
+    for (const date of ["1995-05-01", "1995/05", "199", "0000", ""]) {
       const ev = buildPhotoPostTemplate({
         placeId: "saigawa-pool",
         images: [{ url: IMG1, date }],
       });
       expect(ev.tags).toContainEqual(["imeta", `url ${IMG1}`]);
+    }
+  });
+
+  it("生成物の投稿は [\"generated\", \"ai\"] の印を place の直後に付け、撮影年とピンは載せない", () => {
+    const ev = buildPhotoPostTemplate({
+      placeId: "daiei-kanazawa",
+      images: [{ url: IMG1, mime: "image/jpeg", date: "2020" }],
+      placeLocation: { lat: 36.55, lng: 136.65 },
+      generated: true,
+    });
+    const names = ev.tags.map((tag) => tag[0]);
+    expect(ev.tags).toContainEqual(["generated", "ai"]);
+    expect(names.indexOf("generated")).toBe(names.indexOf("place") + 1);
+    expect(ev.tags.some((tag) => tag[0] === "place-location")).toBe(false);
+    expect(ev.tags).toContainEqual(["imeta", `url ${IMG1}`, "m image/jpeg"]);
+  });
+
+  it("動画の長さが分かれば imeta に duration（整数秒）を載せる", () => {
+    const ev = buildPhotoPostTemplate({
+      placeId: "daiei-kanazawa",
+      images: [{ url: IMG1, mime: "video/mp4", durationSec: 12.4 }],
+      generated: true,
+    });
+    expect(ev.tags).toContainEqual(["imeta", `url ${IMG1}`, "m video/mp4", "duration 12"]);
+  });
+
+  it("動画の長さが不正なら duration を載せない", () => {
+    for (const durationSec of [0, -3, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const ev = buildPhotoPostTemplate({
+        placeId: "daiei-kanazawa",
+        images: [{ url: IMG1, mime: "video/mp4", durationSec }],
+        generated: true,
+      });
+      expect(ev.tags).toContainEqual(["imeta", `url ${IMG1}`, "m video/mp4"]);
+    }
+  });
+
+  it("動画の長さが 0.5 秒未満なら、丸めて 0 になるため duration を載せない", () => {
+    for (const durationSec of [0.1, 0.4]) {
+      const ev = buildPhotoPostTemplate({
+        placeId: "daiei-kanazawa",
+        images: [{ url: IMG1, mime: "video/mp4", durationSec }],
+        generated: true,
+      });
+      expect(ev.tags).toContainEqual(["imeta", `url ${IMG1}`, "m video/mp4"]);
     }
   });
 
