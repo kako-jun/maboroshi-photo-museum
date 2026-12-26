@@ -1046,6 +1046,11 @@ export default function PostComposer() {
                     disabled={working}
                     aria-label={`写真 ${index + 1} の撮影年`}
                   />
+                  {photo.takenDate !== "" && !isValidPhotoYear(photo.takenDate) && (
+                    <p className="post-note">
+                      年は4桁で入力してください。このままでは撮影年なしで投稿されます。
+                    </p>
+                  )}
                   {photo.exifDate !== null && photo.takenDate !== photo.exifDate && (
                     <button
                       type="button"

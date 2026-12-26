@@ -63,8 +63,9 @@ export interface PostImage {
    */
   date?: string;
   /**
-   * 動画の長さ（秒）。動画のときだけ意味を持ち、正の有限数のときだけ
-   * imeta の duration に整数秒で載せる（場所ページの時間チップ用）。
+   * 動画の長さ（秒）。動画のときだけ意味を持ち、整数秒に丸めて
+   * 1 以上になるときだけ imeta の duration に載せる（場所ページの
+   * 時間チップ用。丸めて 0 になる長さは載せない）。
    */
   durationSec?: number;
 }
@@ -142,12 +143,12 @@ export function buildPhotoPostTemplate(input: {
     if (!generated && image.date !== undefined && isValidPhotoYear(image.date)) {
       imeta.push(`taken ${image.date}`);
     }
-    if (
-      image.durationSec !== undefined &&
-      Number.isFinite(image.durationSec) &&
-      image.durationSec > 0
-    ) {
-      imeta.push(`duration ${Math.round(image.durationSec)}`);
+    const durationSec =
+      image.durationSec !== undefined && Number.isFinite(image.durationSec)
+        ? Math.round(image.durationSec)
+        : 0;
+    if (durationSec > 0) {
+      imeta.push(`duration ${durationSec}`);
     }
     tags.push(imeta);
   }

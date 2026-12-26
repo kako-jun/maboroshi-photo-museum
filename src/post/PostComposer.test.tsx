@@ -773,6 +773,34 @@ describe("PostComposer", () => {
     ]);
   });
 
+  it("撮影年が4桁でない入力だと注意が出て、投稿は撮影年なしでそのまま進む", async () => {
+    storeDummyKey();
+    render(<PostComposer />);
+
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("写真を選ぶ", { selector: "input" }), {
+      target: { files: [file] },
+    });
+
+    const dateInput = screen.getByLabelText("写真 1 の撮影年") as HTMLInputElement;
+    expect(screen.queryByText(/年は4桁で入力してください/)).not.toBeInTheDocument();
+    fireEvent.change(dateInput, { target: { value: "199" } });
+    expect(screen.getByText(/年は4桁で入力してください/)).toBeInTheDocument();
+
+    // 注意が出ても投稿自体は止まらず、taken 無しで投稿される。
+    await waitForDetectionDone();
+    fireEvent.click(screen.getByRole("button", { name: "投稿する" }));
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /のページを見る/ })).toBeInTheDocument();
+    });
+    const published = publishMock.mock.calls[0]?.[0] as NostrEvent;
+    expect(published.tags).toContainEqual([
+      "imeta",
+      "url https://image.nostr.build/uploaded.jpg",
+      "m image/jpeg",
+    ]);
+  });
+
   it("EXIF の到着前に手入力したら上書きされず、ボタンで EXIF の年に切り替えられる", async () => {
     storeDummyKey();
     let resolveExif: ((exif: { takenDate: string | null; gps: null }) => void) | undefined;

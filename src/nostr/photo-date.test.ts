@@ -3,7 +3,6 @@ import {
   isValidPhotoDate,
   isValidPhotoYear,
   photoDateFromExifDateTime,
-  photoYearFromExifDateTime,
   photoYearFromTaken,
 } from "./photo-date.ts";
 
@@ -97,18 +96,5 @@ describe("photoYearFromTaken", () => {
     expect(photoYearFromTaken("1995/05/01")).toBeNull();
     expect(photoYearFromTaken("")).toBeNull();
     expect(photoYearFromTaken("abc")).toBeNull();
-  });
-});
-
-describe("photoYearFromExifDateTime", () => {
-  it("EXIF の日時から年だけを取り出す", () => {
-    expect(photoYearFromExifDateTime("1995:05:01 12:34:56")).toBe("1995");
-    expect(photoYearFromExifDateTime("1995-05-01 12:34:56")).toBe("1995");
-  });
-
-  it("存在しない日付の年は採用しない", () => {
-    expect(photoYearFromExifDateTime("2023:02:29 12:00:00")).toBeNull();
-    expect(photoYearFromExifDateTime("0000:00:00 00:00:00")).toBeNull();
-    expect(photoYearFromExifDateTime("not a date")).toBeNull();
   });
 });

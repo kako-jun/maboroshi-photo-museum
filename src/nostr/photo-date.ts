@@ -94,14 +94,3 @@ export function photoYearFromTaken(value: string): string | null {
   if (isValidPhotoDate(value)) return value.slice(0, 4);
   return null;
 }
-
-/**
- * EXIF の日時文字列から年だけ（"YYYY"）を取り出す。
- * 完全な日付として実在しない値（例: 2月31日）の年は採用しない
- * （photoDateFromExifDateTime の検証を通ったものだけを使う）。
- * 解釈できない文字列は null を返す。
- */
-export function photoYearFromExifDateTime(value: string): string | null {
-  const date = photoDateFromExifDateTime(value);
-  return date === null ? null : date.slice(0, 4);
-}

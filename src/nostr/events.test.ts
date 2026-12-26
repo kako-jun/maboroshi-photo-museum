@@ -128,6 +128,17 @@ describe("buildPhotoPostTemplate", () => {
     }
   });
 
+  it("動画の長さが 0.5 秒未満なら、丸めて 0 になるため duration を載せない", () => {
+    for (const durationSec of [0.1, 0.4]) {
+      const ev = buildPhotoPostTemplate({
+        placeId: "daiei-kanazawa",
+        images: [{ url: IMG1, mime: "video/mp4", durationSec }],
+        generated: true,
+      });
+      expect(ev.tags).toContainEqual(["imeta", `url ${IMG1}`, "m video/mp4"]);
+    }
+  });
+
   it("場所のピンを採用した場合は place-location タグを place の後・imeta の前に載せる", () => {
     const ev = buildPhotoPostTemplate({
       placeId: "saigawa-pool",
