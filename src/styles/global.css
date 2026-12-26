@@ -188,11 +188,16 @@ nav svg {
   display: block;
 }
 
-/* タブスワイプのページャー（スライス46）。src/nav/tab-swipe.ts が
-   追随中に使う受け皿。レイヤーは画面全体に固定し、地は body::before と
-   同じ夜空にして、プレビューが無い方向や取得前でも素の地と地続きに
-   見えるようにする。スロットが隣画面の静的プレビュー
-   （.tab-pager-screen）を運び、指に追随して transform で動く。
+/* タブスワイプのページャー（スライス46、見え方をスライス47で修正）。
+   src/nav/tab-swipe.ts が追随中に使う受け皿。スロットが隣画面の
+   静的プレビュー（.tab-pager-screen）を運び、指に追随して transform
+   で動く。
+   レイヤー自身は背景を持たない透明な受け皿にする（スライス47）。
+   スライス46まではレイヤーが不透明な夜空背景を持ち、body と下部
+   タブの上に描かれていたため、ドラッグ開始時にレイヤーが出た瞬間、
+   現画面がその背景で覆われて消えて見えた。地の夜空はプレビュー
+   画面自身が持つ。スロットは下部タブ（nav、高さ 64px）の領域には
+   描かない: フッタはスワイプ中も本物が固定で見えている。
    スライス45の「入り」先決め（data-tab-enter）は、ページャーでは
    遷移先で入りのアニメーションをしないため廃止した。 */
 .tab-pager-layer {
@@ -202,28 +207,20 @@ nav svg {
   overflow: hidden;
   display: none;
   pointer-events: none;
-  background-color: var(--bg0);
-  background-image:
-    radial-gradient(1.5px 1.5px at 12% 8%, rgba(255, 255, 255, 0.5) 50%, transparent 51%),
-    radial-gradient(1px 1px at 78% 14%, rgba(255, 255, 255, 0.4) 50%, transparent 51%),
-    radial-gradient(1.5px 1.5px at 33% 22%, rgba(255, 255, 255, 0.33) 50%, transparent 51%),
-    radial-gradient(1px 1px at 58% 6%, rgba(255, 255, 255, 0.44) 50%, transparent 51%),
-    radial-gradient(1px 1px at 88% 30%, rgba(255, 255, 255, 0.33) 50%, transparent 51%),
-    radial-gradient(1.5px 1.5px at 6% 38%, rgba(255, 255, 255, 0.27) 50%, transparent 51%),
-    radial-gradient(120% 60% at 50% 0%, #1b2a6b 0%, var(--bg1) 45%, var(--bg0) 100%);
 }
 .tab-pager-layer.is-active {
   display: block;
 }
 .tab-pager-slot {
   position: absolute;
-  inset: 0;
+  inset: 0 0 64px;
   visibility: hidden;
   will-change: transform;
 }
 /* プレビューの画面。body の体裁（幅・中央寄せ・下部タブぶんの余白・
-   文字）を写す。中の下部タブ（nav）は position: fixed だが、この画面が
-   transform を持つため画面自身を基準に置かれる。 */
+   文字）を写し、地の夜空（body::before と同じ星空）も自身で持つ。
+   下部タブ（nav）は含まない（tab-swipe.ts が取り除く。本物のフッタが
+   常に見えているため）。 */
 .tab-pager-screen {
   position: relative;
   max-width: 560px;
@@ -233,6 +230,15 @@ nav svg {
   color: var(--paper);
   font-family: var(--font);
   font-weight: 400;
+  background-color: var(--bg0);
+  background-image:
+    radial-gradient(1.5px 1.5px at 12% 8%, rgba(255, 255, 255, 0.5) 50%, transparent 51%),
+    radial-gradient(1px 1px at 78% 14%, rgba(255, 255, 255, 0.4) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 33% 22%, rgba(255, 255, 255, 0.33) 50%, transparent 51%),
+    radial-gradient(1px 1px at 58% 6%, rgba(255, 255, 255, 0.44) 50%, transparent 51%),
+    radial-gradient(1px 1px at 88% 30%, rgba(255, 255, 255, 0.33) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 6% 38%, rgba(255, 255, 255, 0.27) 50%, transparent 51%),
+    radial-gradient(120% 60% at 50% 0%, #1b2a6b 0%, var(--bg1) 45%, var(--bg0) 100%);
 }
 /* 追随中は現画面の横はみ出しで横スクロールバーが出ないようにする。 */
 html.tab-pager-dragging {

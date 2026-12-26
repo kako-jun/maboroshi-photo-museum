@@ -166,12 +166,17 @@ describe("buildPreviewScreen", () => {
       <script>console.log("tail")</script>
     </body></html>`;
 
-  it("body の中身（見出し・本文・下部タブ）を写す", () => {
+  it("body の中身（見出し・本文）を写す", () => {
     const screen = buildPreviewScreen(html)!;
     expect(screen).not.toBeNull();
     expect(screen.classList.contains("tab-pager-screen")).toBe(true);
     expect(screen.querySelector("h1")?.textContent).toBe("地図から探す");
-    expect(screen.querySelector("nav")).not.toBeNull();
+    expect(screen.querySelector("main")?.textContent).toContain("本文");
+  });
+
+  it("下部タブ（nav）は取り除く（本物のフッタが常に見えているため。スライス47）", () => {
+    const screen = buildPreviewScreen(html)!;
+    expect(screen.querySelector("nav")).toBeNull();
   });
 
   it("スクリプトは全て除く（プレビューは静的にする）", () => {

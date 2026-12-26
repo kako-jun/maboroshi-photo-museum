@@ -35,7 +35,6 @@ function stubReducedMotion(): void {
 describe("initTabSwipe（prefers-reduced-motion）", () => {
   beforeEach(() => {
     document.body.innerHTML = `<main><p data-content>本文</p></main><nav><a href="/">場所</a></nav>`;
-    document.body.style.transform = "";
     sessionStorage.clear();
     stubReducedMotion();
   });
@@ -43,10 +42,11 @@ describe("initTabSwipe（prefers-reduced-motion）", () => {
   it("追随せず、離した位置の判定だけで即遷移する", () => {
     initTabSwipe();
     const content = document.querySelector("[data-content]")!;
+    const main = document.querySelector("main")!;
     content.dispatchEvent(touchEvent("touchstart", 280, 120));
     content.dispatchEvent(touchEvent("touchmove", 160, 124));
-    // 追随しない: 現画面は動かない。
-    expect(document.body.style.transform).toBe("");
+    // 追随しない: 現画面のコンテンツは動かない。
+    expect(main.style.transform).toBe("");
     content.dispatchEvent(touchEvent("touchend", 120, 118));
     // 何も保存しない。
     expect(sessionStorage.length).toBe(0);
