@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildDeletionTemplate,
   buildNip98AuthEvent,
   buildPhotoPostTemplate,
   buildPlaceDefinitionTemplate,
   buildPlaceEditTemplate,
   buildProfileTemplate,
+  buildReactionTemplate,
+  buildReplyTemplate,
 } from "./events.ts";
 
 const IMG1 = "https://image.nostr.build/aaa.jpg";
@@ -316,5 +319,58 @@ describe("buildPlaceEditTemplate", () => {
     expect(() => buildPlaceEditTemplate({ placeId: PLACE_ID, name: "  " })).toThrow(
       "場所の名前が入力されていません",
     );
+  });
+});
+
+describe("buildReactionTemplate（スライス51）", () => {
+  it("kind 7 で e / p タグを持ち、content は +", () => {
+    const ev = buildReactionTemplate("post-id", "author-pk", 1700000000);
+    expect(ev.kind).toBe(7);
+    expect(ev.created_at).toBe(1700000000);
+    expect(ev.tags).toEqual([
+      ["e", "post-id"],
+      ["p", "author-pk"],
+    ]);
+    expect(ev.content).toBe("+");
+  });
+
+  it("対象の投稿 ID や投稿者が空なら throw", () => {
+    expect(() => buildReactionTemplate("", "author-pk")).toThrow("褒める先の投稿がありません");
+    expect(() => buildReactionTemplate("post-id", "")).toThrow("褒める先の投稿者がありません");
+  });
+});
+
+describe("buildReplyTemplate（スライス51）", () => {
+  it("kind 1 で e タグ（root）に自動付与タグが続き、本文は前後の空白を除く", () => {
+    const ev = buildReplyTemplate("  すてきな写真ですね  ", "post-id", 1700000000);
+    expect(ev.kind).toBe(1);
+    expect(ev.created_at).toBe(1700000000);
+    expect(ev.tags).toEqual([
+      ["e", "post-id", "", "root"],
+      ["t", "maboroshi-photo-museum"],
+      ["client", "maboroshi-photo-museum"],
+    ]);
+    expect(ev.content).toBe("すてきな写真ですね");
+  });
+
+  it("本文が空なら throw、親の投稿 ID が空なら throw", () => {
+    expect(() => buildReplyTemplate("   ", "post-id")).toThrow("コメントを入力してください");
+    expect(() => buildReplyTemplate("本文", "")).toThrow("コメント先の投稿がありません");
+  });
+});
+
+describe("buildDeletionTemplate（スライス51）", () => {
+  it("kind 5 で対象ごとに e タグを並べる", () => {
+    const ev = buildDeletionTemplate(["id-1", "id-2"], 1700000000);
+    expect(ev.kind).toBe(5);
+    expect(ev.tags).toEqual([
+      ["e", "id-1"],
+      ["e", "id-2"],
+    ]);
+    expect(ev.content).toBe("");
+  });
+
+  it("対象が0件なら throw", () => {
+    expect(() => buildDeletionTemplate([])).toThrow("削除する対象がありません");
   });
 });

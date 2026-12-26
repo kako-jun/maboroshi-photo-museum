@@ -1,11 +1,17 @@
 // PhotoFeed の3状態（読み込み中／0件・失敗／投稿あり）を検証する。
 // 読み込み層（browse/feed）はモックし、島の表示分岐だけを見る。
-const { loadFeedPostsMock } = vi.hoisted(() => ({
+const { loadFeedPostsMock, loadEngagementCountsMock } = vi.hoisted(() => ({
   loadFeedPostsMock: vi.fn(),
+  loadEngagementCountsMock: vi.fn(),
 }));
 
 vi.mock("./feed.ts", () => ({
   loadFeedPosts: loadFeedPostsMock,
+}));
+
+// 褒め数・コメント数の一括取得は差し替える（関与表示そのものは PostEngagement のテストで見る）。
+vi.mock("./engagement.ts", () => ({
+  loadEngagementCounts: loadEngagementCountsMock,
 }));
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -39,6 +45,8 @@ const POST: PhotoPost = {
 describe("PhotoFeed", () => {
   beforeEach(() => {
     loadFeedPostsMock.mockReset();
+    loadEngagementCountsMock.mockReset();
+    loadEngagementCountsMock.mockResolvedValue(new Map());
   });
 
   it("取得が終わるまでは文言を出さず、予約箱に骨組みだけを出す", () => {

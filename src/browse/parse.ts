@@ -229,11 +229,17 @@ function buildTakenLabel(takenYears: readonly (string | null)[]): string | null 
  * Nostr イベント（kind:1）を表示用 PhotoPost に変換する純粋関数。
  *
  * - メディアの無い投稿はフィードに出さないので null を返す。
+ * - 返信（コメント）は投稿ではない: e タグを持つイベントは、本文に
+ *   画像 URL が含まれていても写真投稿として扱わない（スライス51。
+ *   コメントはアプリタグも持つため、タグ付き取得に混ざって届く。
+ *   写真投稿・場所の定義／編集は e タグを持たないので、この判定で
+ *   本物の投稿を落とすことはない）。
  * - caption: content からメディア URL を除去し、行ごとに整えて空行を落とす。
  * - 撮影年は imeta の taken から取る（年だけに正規化）。本文 URL
  *   フォールバック時は年なし。生成物には撮影年を付けない。
  */
 export function parsePhotoPost(event: NostrEvent): PhotoPost | null {
+  if (event.tags.some((tag) => tag[0] === "e")) return null;
   const generated = isGeneratedPost(event);
   const imetaImages = extractImetaImages(event);
   let imageUrls: string[];

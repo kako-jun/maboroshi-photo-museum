@@ -2,13 +2,20 @@
 // 投稿の読み込み層（browse/search-feed）と統合一覧の取得
 // （browse/place-definitions）はモックし、島の表示分岐だけを見る。
 // 場所の絞り込みは純粋関数（browse/search）で実際に動かす。
-const { loadSearchPostsMock, loadMergedPlacesMock } = vi.hoisted(() => ({
+// 褒め数・コメント数の一括取得（browse/engagement）もモックし、
+// 関与表示そのもの（PostEngagement）は実物を描く。
+const { loadSearchPostsMock, loadMergedPlacesMock, loadEngagementCountsMock } = vi.hoisted(() => ({
   loadSearchPostsMock: vi.fn(),
   loadMergedPlacesMock: vi.fn(),
+  loadEngagementCountsMock: vi.fn(),
 }));
 
 vi.mock("./search-feed.ts", () => ({
   loadSearchPosts: loadSearchPostsMock,
+}));
+
+vi.mock("./engagement.ts", () => ({
+  loadEngagementCounts: loadEngagementCountsMock,
 }));
 
 vi.mock("./place-definitions.ts", async (importOriginal) => {
@@ -86,6 +93,8 @@ describe("SearchPage", () => {
     loadSearchPostsMock.mockReset();
     loadMergedPlacesMock.mockReset();
     loadMergedPlacesMock.mockResolvedValue(PLACES);
+    loadEngagementCountsMock.mockReset();
+    loadEngagementCountsMock.mockResolvedValue(new Map());
   });
 
   it("未検索では案内を出す", () => {
@@ -163,6 +172,71 @@ describe("SearchPage", () => {
     expect(screen.getByText("2回目の結果")).toBeInTheDocument();
     expect(screen.queryByText("1回目の結果")).not.toBeInTheDocument();
     expect(loadSearchPostsMock).toHaveBeenCalledTimes(2);
+  });
+
+  // スライス51のレビュー指摘（nit）: 検索結果カードにも他の面と同じ
+  // 褒める／コメントを付ける。数はグリッド一括取得の初期値で出す。
+  it("検索結果のカードに褒める／コメントが出て、数は一括取得で引いた初期値で出る", async () => {
+    loadSearchPostsMock.mockResolvedValue([POST]);
+    loadEngagementCountsMock.mockResolvedValue(
+      new Map([[POST.id, { reactionCount: 3, commentCount: 2, myReactionId: undefined }]]),
+    );
+    const { container } = render(<SearchPage />);
+    searchFor(container, "ダイエー");
+    const praise = await screen.findByRole("button", { name: /褒める/ });
+    await vi.waitFor(() => expect(praise).toHaveTextContent("3"));
+    expect(screen.getByRole("button", { name: /^コメント( \d+)?$/ })).toHaveTextContent("2");
+    // 件数は投稿 id 群で1回だけ一括取得する（カードごとの取得はしない）。
+    expect(loadEngagementCountsMock).toHaveBeenCalledTimes(1);
+    expect(loadEngagementCountsMock).toHaveBeenCalledWith([POST.id]);
+  });
+
+  it("検索結果の褒め数・コメント数が 0 のときは数を出さない", async () => {
+    loadSearchPostsMock.mockResolvedValue([POST]);
+    loadEngagementCountsMock.mockResolvedValue(
+      new Map([[POST.id, { reactionCount: 0, commentCount: 0, myReactionId: undefined }]]),
+    );
+    const { container } = render(<SearchPage />);
+    searchFor(container, "ダイエー");
+    const praise = await screen.findByRole("button", { name: /褒める/ });
+    // 一括取得が届いたあとでも 0 は出ない（取得前は数が出ないだけなので、
+    // 取得が呼ばれたことを確認してから判定する）。
+    await vi.waitFor(() => expect(loadEngagementCountsMock).toHaveBeenCalledWith([POST.id]));
+    await act(async () => {});
+    expect(praise).not.toHaveTextContent("0");
+    expect(screen.getByRole("button", { name: /^コメント( \d+)?$/ })).not.toHaveTextContent("0");
+  });
+
+  it("古い検索の件数取得が遅れて返っても、新しい検索結果の数を上書きしない", async () => {
+    const firstCounts = deferred<Map<string, unknown>>();
+    loadSearchPostsMock
+      .mockResolvedValueOnce([POST_FIRST])
+      .mockResolvedValue([POST_SECOND]);
+    loadEngagementCountsMock
+      .mockReturnValueOnce(firstCounts.promise)
+      .mockResolvedValue(
+        new Map([
+          [POST_SECOND.id, { reactionCount: 5, commentCount: 0, myReactionId: undefined }],
+        ]),
+      );
+    const { container } = render(<SearchPage />);
+    // 1回目の検索は投稿が返るが、件数の取得が遅れている。
+    searchFor(container, "ダイエー");
+    expect(await screen.findByText("1回目の結果")).toBeInTheDocument();
+    // 2回目を開始し、結果と件数まで完了させる。
+    searchFor(container, "プール");
+    const praise = await screen.findByRole("button", { name: /褒める/ });
+    await vi.waitFor(() => expect(praise).toHaveTextContent("5"));
+    // 1回目ぶんの件数が後から返っても、画面は2回目の数のまま。
+    await act(async () => {
+      firstCounts.resolve(
+        new Map([
+          [POST_FIRST.id, { reactionCount: 9, commentCount: 9, myReactionId: undefined }],
+        ]),
+      );
+    });
+    expect(screen.getByRole("button", { name: /褒める/ })).toHaveTextContent("5");
+    expect(loadEngagementCountsMock).toHaveBeenCalledTimes(2);
   });
 
   it("検索の実行中に空白で未検索へ戻すと、実行中だった結果は割り込まない", async () => {

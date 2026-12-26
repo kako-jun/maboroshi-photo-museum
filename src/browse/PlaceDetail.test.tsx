@@ -1,12 +1,18 @@
 // PlaceDetail の3状態（読み込み中／0件・失敗／投稿あり）と集まり具合の
 // 表示を検証する。読み込み層（browse/place-feed）はモックし、島の表示
 // 分岐と集計の合成だけを見る。進み具合は写真の枚数で出す（面の充足は全廃）。
-const { loadPlacePostsMock } = vi.hoisted(() => ({
+const { loadPlacePostsMock, loadEngagementCountsMock } = vi.hoisted(() => ({
   loadPlacePostsMock: vi.fn(),
+  loadEngagementCountsMock: vi.fn(),
 }));
 
 vi.mock("./place-feed.ts", () => ({
   loadPlacePosts: loadPlacePostsMock,
+}));
+
+// 褒め数・コメント数の一括取得は差し替える（関与表示そのものは PostEngagement のテストで見る）。
+vi.mock("./engagement.ts", () => ({
+  loadEngagementCounts: loadEngagementCountsMock,
 }));
 
 // 小地図（Leaflet）は差し替える。地図そのものの正しさは扱わない
@@ -53,6 +59,8 @@ const POST: PhotoPost = {
 describe("PlaceDetail", () => {
   beforeEach(() => {
     loadPlacePostsMock.mockReset();
+    loadEngagementCountsMock.mockReset();
+    loadEngagementCountsMock.mockResolvedValue(new Map());
   });
 
   it("取得が終わるまでは文言を出さず、実表示と同じ構造の骨組みを出す", () => {

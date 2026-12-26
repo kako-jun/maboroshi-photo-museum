@@ -1,27 +1,39 @@
 // fetchTaggedEvents のリレー問い合わせを検証するため SimplePool をモックする（hanoba の作法）。
 // pool は client.ts の遅延シングルトンなので、querySync 等を hoisted な vi.fn に差し替える。
-const { querySyncMock, listConnectionStatusMock } = vi.hoisted(() => ({
+const { querySyncMock, listConnectionStatusMock, publishMock } = vi.hoisted(() => ({
   querySyncMock: vi.fn(),
   listConnectionStatusMock: vi.fn(),
+  publishMock: vi.fn(),
 }));
 
 vi.mock("nostr-tools/pool", () => ({
   SimplePool: vi.fn(() => ({
     querySync: querySyncMock,
     listConnectionStatus: listConnectionStatusMock,
+    publish: publishMock,
   })),
 }));
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
+import { getPublicKey } from "nostr-tools/pure";
 import { normalizeURL } from "nostr-tools/utils";
 import {
+  confirmEventStored,
+  deleteComment,
+  deleteReaction,
+  fetchEngagementCounts,
   fetchOwnEvents,
   fetchProfileEvents,
   fetchProfileEventsForSave,
+  fetchReactionState,
+  fetchReplies,
   fetchTaggedEvents,
+  publishReaction,
+  publishReply,
   searchPosts,
 } from "./client.ts";
 import { RELAYS, SEARCH_RELAYS, TAG_MABOROSHI } from "./constants.ts";
+import { generateAndStoreSecretKey } from "./keys.ts";
 import type { NostrEvent } from "./types.ts";
 
 // listConnectionStatus が実際に返す形は、キーが nostr-tools の正規化形 URL
@@ -254,5 +266,197 @@ describe("fetchProfileEventsForSave", () => {
       new Map<string, boolean>(RELAYS.map((r) => [`${r}/`, true])),
     );
     await expect(fetchProfileEventsForSave("pk-a")).resolves.toEqual([]);
+  });
+});
+
+// ---- 褒める・コメント（スライス51） -----------------------------------------
+//
+// 署名は実 keys.ts（localStorage の鍵）を使い、プールだけ差し替える。
+// querySync はフィルタで応答を出し分ける: ids 指定（保存確認）はその id の
+// イベントが保存されたことにし、それ以外は各テストが用意した応答を返す。
+
+function fullEvent(partial: Partial<NostrEvent> & { id: string }): NostrEvent {
+  return {
+    pubkey: "pk",
+    created_at: 100,
+    kind: 1,
+    tags: [],
+    content: "",
+    sig: "sig",
+    ...partial,
+  };
+}
+
+describe("褒める・コメント（スライス51）", () => {
+  let myPubkey: string;
+  // ids クエリ以外への応答（テストごとに差し替える）。
+  let queryResponse: NostrEvent[];
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    myPubkey = getPublicKey(generateAndStoreSecretKey());
+    querySyncMock.mockReset();
+    listConnectionStatusMock.mockReset();
+    listConnectionStatusMock.mockReturnValue(statusMap(RELAYS, true));
+    publishMock.mockReset();
+    publishMock.mockReturnValue([Promise.resolve("ok")]);
+    queryResponse = [];
+    querySyncMock.mockImplementation(async (_relays: string[], filter: { ids?: string[] }) => {
+      if (filter.ids !== undefined) {
+        return filter.ids.map((id) => fullEvent({ id }));
+      }
+      return queryResponse;
+    });
+  });
+
+  describe("confirmEventStored", () => {
+    it("ids で引けて1件でも返れば true", async () => {
+      await expect(confirmEventStored("some-id")).resolves.toBe(true);
+    });
+
+    it("どのリレーにも接続できなければ false（楽観成功にしない）", async () => {
+      listConnectionStatusMock.mockReturnValue(statusMap(RELAYS, false));
+      await expect(confirmEventStored("some-id")).resolves.toBe(false);
+    });
+  });
+
+  describe("fetchReactionState", () => {
+    it("褒め数を hanoba と同じ数え方で集計し、自分の反応 id を返す", async () => {
+      queryResponse = [
+        fullEvent({ id: "r1", kind: 7, pubkey: "other", content: "+", created_at: 100, tags: [["e", "post-1"]] }),
+        fullEvent({ id: "r2", kind: 7, pubkey: myPubkey, content: "+", created_at: 100, tags: [["e", "post-1"]] }),
+        // 同じ人の古い肯定は畳まれる（最新が否定なら落ちる）
+        fullEvent({ id: "r3", kind: 7, pubkey: "other2", content: "+", created_at: 100, tags: [["e", "post-1"]] }),
+        fullEvent({ id: "r4", kind: 7, pubkey: "other2", content: "-", created_at: 200, tags: [["e", "post-1"]] }),
+      ];
+      const state = await fetchReactionState("post-1");
+      expect(state.count).toBe(2);
+      expect(state.myReactionId).toBe("r2");
+    });
+
+    it("excludeReactionId は件数と自分の反応の両方から外す（削除直後の再取得）", async () => {
+      queryResponse = [
+        fullEvent({ id: "r2", kind: 7, pubkey: myPubkey, content: "+", created_at: 100, tags: [["e", "post-1"]] }),
+      ];
+      const state = await fetchReactionState("post-1", { excludeReactionId: "r2" });
+      expect(state.count).toBe(0);
+      expect(state.myReactionId).toBeUndefined();
+    });
+
+    it("取得に失敗したら throw せず 0 件に倒す", async () => {
+      listConnectionStatusMock.mockReturnValue(statusMap(RELAYS, false));
+      await expect(fetchReactionState("post-1")).resolves.toEqual({
+        count: 0,
+        myReactionId: undefined,
+      });
+    });
+  });
+
+  describe("publishReaction", () => {
+    it("kind:7 を publish し、保存が確認できれば published", async () => {
+      const result = await publishReaction("post-1", "author-pk");
+      expect(result).toEqual({ status: "published" });
+      expect(publishMock).toHaveBeenCalledTimes(1);
+      const published = publishMock.mock.calls[0]?.[1] as NostrEvent;
+      expect(published.kind).toBe(7);
+      expect(published.content).toBe("+");
+      expect(published.tags).toEqual([
+        ["e", "post-1"],
+        ["p", "author-pk"],
+      ]);
+      expect(published.pubkey).toBe(myPubkey);
+    });
+
+    it("既に自分の肯定の反応があれば publish せず already-reacted", async () => {
+      queryResponse = [
+        fullEvent({ id: "r1", kind: 7, pubkey: myPubkey, content: "+", created_at: 100, tags: [["e", "post-1"]] }),
+      ];
+      const result = await publishReaction("post-1", "author-pk");
+      expect(result).toEqual({ status: "already-reacted" });
+      expect(publishMock).not.toHaveBeenCalled();
+    });
+
+    it("保存が確認できなければ throw する", async () => {
+      // ids クエリが空を返す＝保存されていない。
+      querySyncMock.mockImplementation(async () => []);
+      await expect(publishReaction("post-1", "author-pk")).rejects.toThrow(
+        "褒めたことを読み取りリレーで確認できませんでした",
+      );
+    });
+  });
+
+  describe("deleteReaction", () => {
+    it("kind:5 を publish し、保存が確認できれば解決する", async () => {
+      await expect(deleteReaction("reaction-1")).resolves.toBeUndefined();
+      const published = publishMock.mock.calls[0]?.[1] as NostrEvent;
+      expect(published.kind).toBe(5);
+      expect(published.tags).toEqual([["e", "reaction-1"]]);
+    });
+
+    it("保存が確認できなければ throw する", async () => {
+      querySyncMock.mockImplementation(async () => []);
+      await expect(deleteReaction("reaction-1")).rejects.toThrow(
+        "褒めの取り消しを読み取りリレーで確認できませんでした",
+      );
+    });
+  });
+
+  describe("fetchEngagementCounts", () => {
+    it("kind:7 と kind:1 を1クエリで取り、kind で分けて数える", async () => {
+      queryResponse = [
+        fullEvent({ id: "r1", kind: 7, pubkey: "other", content: "+", tags: [["e", "post-1"]] }),
+        fullEvent({ id: "r2", kind: 7, pubkey: myPubkey, content: "+", tags: [["e", "post-1"]] }),
+        fullEvent({ id: "c1", kind: 1, pubkey: "other", content: "いい写真", tags: [["e", "post-1", "", "root"]] }),
+        fullEvent({ id: "c2", kind: 1, pubkey: "other", content: "引用", tags: [["e", "post-1", "", "mention"]] }),
+      ];
+      const counts = await fetchEngagementCounts(["post-1", "post-2"]);
+      expect(querySyncMock).toHaveBeenCalledTimes(1);
+      expect(querySyncMock.mock.calls[0]?.[1]).toMatchObject({
+        kinds: [7, 1],
+        "#e": ["post-1", "post-2"],
+      });
+      expect(counts.reactions.get("post-1")).toBe(2);
+      expect(counts.reactions.get("post-2")).toBe(0);
+      // 引用リポスト（mention）はコメントに数えない。
+      expect(counts.comments.get("post-1")).toBe(1);
+      expect(counts.myReactionIds.get("post-1")).toBe("r2");
+    });
+
+    it("対象が空なら問い合わせず、失敗したら空 Map に倒す", async () => {
+      const empty = await fetchEngagementCounts([]);
+      expect(empty.reactions.size).toBe(0);
+      expect(querySyncMock).not.toHaveBeenCalled();
+      listConnectionStatusMock.mockReturnValue(statusMap(RELAYS, false));
+      const failed = await fetchEngagementCounts(["post-1"]);
+      expect(failed.reactions.size).toBe(0);
+      expect(failed.comments.size).toBe(0);
+    });
+  });
+
+  describe("fetchReplies / publishReply / deleteComment", () => {
+    it("fetchReplies は #e で引き、失敗したら空配列に倒す", async () => {
+      queryResponse = [
+        fullEvent({ id: "c1", kind: 1, content: "コメント", tags: [["e", "post-1", "", "root"]] }),
+      ];
+      await expect(fetchReplies("post-1")).resolves.toHaveLength(1);
+      expect(querySyncMock.mock.calls[0]?.[1]).toMatchObject({ kinds: [1], "#e": ["post-1"] });
+      listConnectionStatusMock.mockReturnValue(statusMap(RELAYS, false));
+      await expect(fetchReplies("post-1")).resolves.toEqual([]);
+    });
+
+    it("publishReply は root マーカー付きの kind:1 を publish して返す", async () => {
+      const signed = await publishReply({ content: "  すてきですね ", parentId: "post-1" });
+      expect(signed.kind).toBe(1);
+      expect(signed.content).toBe("すてきですね");
+      expect(signed.tags[0]).toEqual(["e", "post-1", "", "root"]);
+      expect(publishMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("deleteComment は kind:5 を publish する", async () => {
+      await deleteComment("comment-1");
+      const published = publishMock.mock.calls[0]?.[1] as NostrEvent;
+      expect(published.kind).toBe(5);
+      expect(published.tags).toEqual([["e", "comment-1"]]);
+    });
   });
 });

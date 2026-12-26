@@ -441,6 +441,156 @@ body.shell-body > nav {
   line-height: 1.6;
 }
 
+/* 褒める／コメント（スライス51）。カードのメタ行の下に置く操作行と、
+   作品の下にぶら下がるコメント欄。数は0のとき出さない（hanoba の
+   カードと同じ）。褒め済みは金の星＋金文字で示す。 */
+.engage {
+  margin: 0 10px 10px;
+}
+.engage-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.engage-btn {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  white-space: nowrap;
+  gap: 5px;
+  font-family: var(--font);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--sub);
+  background: rgba(5, 8, 28, 0.45);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+.engage-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.engage-btn.is-on {
+  color: var(--gold);
+  border-color: var(--gold);
+}
+.engage-count {
+  font-variant-numeric: tabular-nums;
+}
+.engage-note {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--sub);
+  margin: 8px 0 0;
+}
+.engage-note a {
+  color: var(--gold);
+}
+.engage-error {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--danger);
+  margin: 8px 0 0;
+}
+.comment-section {
+  margin-top: 10px;
+  border-top: 2px solid rgba(255, 255, 255, 0.25);
+  padding-top: 10px;
+}
+.comment-status {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--sub);
+  margin: 0;
+}
+.comment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.comment-meta {
+  font-size: 11.5px;
+  color: var(--sub);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.comment-author {
+  color: var(--paper);
+  font-weight: 700;
+}
+.comment-delete {
+  font-family: var(--font);
+  font-size: 11px;
+  color: var(--sub);
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.comment-body {
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.comment-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--sub);
+  margin-top: 6px;
+}
+.comment-confirm button {
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(180deg, var(--win2), var(--win));
+  border: 2px solid #fff;
+  border-radius: 8px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.comment-form {
+  margin-top: 10px;
+}
+.comment-input {
+  min-height: 0;
+}
+.comment-form-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.comment-submit {
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--gold-ink);
+  background: linear-gradient(180deg, var(--gold), var(--gold2));
+  border: 2px solid #fff;
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px #05081c;
+  padding: 6px 16px;
+  cursor: pointer;
+}
+.comment-submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* 探すページ（SearchPage 島）。状態表示と投稿カードは .feed-* を共用する。 */
 .search-form {
   display: flex;

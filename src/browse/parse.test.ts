@@ -159,6 +159,32 @@ describe("parsePhotoPost", () => {
     expect(parsePhotoPost(event({ content: "写真のない投稿" }))).toBeNull();
   });
 
+  it("返信（コメント）は、本文に画像 URL があっても写真投稿として扱わない（スライス51）", () => {
+    // コメントはアプリタグを持つためタグ付き取得に混ざって届く。本文に
+    // 画像 URL を貼ったコメントが「写真」として数えられないことを固定する。
+    const reply = event({
+      tags: [
+        ["e", "parent-id", "", "root"],
+        ["t", "maboroshi-photo-museum"],
+        ["client", "maboroshi-photo-museum"],
+      ],
+      content: "この写真すてきですね https://example.com/a.jpg",
+    });
+    expect(parsePhotoPost(reply)).toBeNull();
+  });
+
+  it("place タグ付きの返信も写真投稿として扱わない（場所の集計に混ぜない・スライス51）", () => {
+    const reply = event({
+      tags: [
+        ["e", "parent-id", "", "root"],
+        ["t", "maboroshi-photo-museum"],
+        ["place", "daiei-kanazawa"],
+      ],
+      content: "コメント https://example.com/a.jpg",
+    });
+    expect(parsePhotoPost(reply)).toBeNull();
+  });
+
   it("壊れた imeta だけで本文にも画像が無ければ null を返す", () => {
     const e = event({
       tags: [["imeta"], ["imeta", "url "], ["imeta", "m image/jpeg"]],

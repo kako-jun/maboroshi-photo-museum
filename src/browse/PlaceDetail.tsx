@@ -15,6 +15,7 @@
 
 import { useEffect, useState } from "react";
 import type { Place } from "../data/places.ts";
+import { loadEngagementCounts, type PostEngagementCounts } from "./engagement.ts";
 import { summarizePlaceGathering } from "./gathering.ts";
 import MediaCard from "./MediaCard.tsx";
 import { loadPlacePosts, type PlacePosts } from "./place-feed.ts";
@@ -28,13 +29,23 @@ type PlaceState =
 export default function PlaceDetail({ place }: { place: Place }) {
   const [state, setState] = useState<PlaceState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  // 褒め数・コメント数（スライス51）。投稿が揃ったあとに一括で取得し、
+  // カードへ初期値として渡す（カードごとに取得しない）。
+  const [engagement, setEngagement] = useState<ReadonlyMap<string, PostEngagementCounts>>(
+    new Map(),
+  );
 
   useEffect(() => {
     let cancelled = false;
     setState({ status: "loading" });
     loadPlacePosts(place.id)
-      .then((data) => {
-        if (!cancelled) setState({ status: "ready", data });
+      .then(async (data) => {
+        if (cancelled) return;
+        setState({ status: "ready", data });
+        const counts = await loadEngagementCounts(
+          [...data.posts, ...data.generatedPosts].map((post) => post.id),
+        );
+        if (!cancelled) setEngagement(counts);
       })
       .catch(() => {
         if (!cancelled) setState({ status: "error" });
@@ -115,7 +126,12 @@ export default function PlaceDetail({ place }: { place: Place }) {
       ) : (
         <div className="feed-grid">
           {posts.map((post) => (
-            <MediaCard key={post.id} post={post} imageAlt="集まった写真" />
+            <MediaCard
+              key={post.id}
+              post={post}
+              imageAlt="集まった写真"
+              engagement={engagement.get(post.id)}
+            />
           ))}
         </div>
       )}
@@ -128,7 +144,12 @@ export default function PlaceDetail({ place }: { place: Place }) {
           </p>
           <div className="feed-grid">
             {generatedPosts.map((post) => (
-              <MediaCard key={post.id} post={post} imageAlt="生成された姿" />
+              <MediaCard
+                key={post.id}
+                post={post}
+                imageAlt="生成された姿"
+                engagement={engagement.get(post.id)}
+              />
             ))}
           </div>
         </>

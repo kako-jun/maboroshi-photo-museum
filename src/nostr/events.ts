@@ -31,6 +31,86 @@ export function buildNip98AuthEvent(url: string, method: string, createdAt?: num
 }
 
 /**
+ * 褒める（NIP-25 の kind:7 リアクション）のテンプレートを構築する（スライス51）。
+ *
+ * タグは [["e", "<対象の投稿ID>"], ["p", "<投稿者の公開鍵>"]]、content は "+"
+ * （hanoba の buildReactionTemplate と同じ形）。数え方（1人1つ・最新の
+ * 反応を採用・否定は数えない）は browse/reactions.ts の責務。
+ *
+ * - 対象の投稿 ID が空なら throw。
+ * - 投稿者の公開鍵が空なら throw。
+ */
+export function buildReactionTemplate(
+  targetEventId: string,
+  targetPubkey: string,
+  createdAt?: number,
+): EventTemplate {
+  if (targetEventId === "") throw new Error("褒める先の投稿がありません");
+  if (targetPubkey === "") throw new Error("褒める先の投稿者がありません");
+  return {
+    kind: 7,
+    created_at: createdAt ?? nowSec(),
+    tags: [
+      ["e", targetEventId],
+      ["p", targetPubkey],
+    ],
+    content: "+",
+  };
+}
+
+/**
+ * コメント（kind:1 リプライ）のテンプレートを構築する（スライス51）。
+ *
+ * 作品（写真・生成物の投稿）にぶら下がる返信で、タグの並びは:
+ *   1. ["e", "<親の投稿ID>", "", "root"]（NIP-10 の root マーカー）
+ *   2. 自動付与タグ（buildAutoTags: t / client。hanoba の返信と同じく
+ *      アプリのタグを載せる。読み取り側は e タグで引くため、写真投稿の
+ *      パースには混ざらない＝parse.ts が e タグ付きを投稿として扱わない）
+ * content はコメント本文（前後の空白は除く）。
+ *
+ * - 本文が空なら throw。
+ * - 親の投稿 ID が空なら throw。
+ */
+export function buildReplyTemplate(
+  content: string,
+  parentEventId: string,
+  createdAt?: number,
+): EventTemplate {
+  const trimmed = content.trim();
+  if (trimmed === "") {
+    throw new Error("コメントを入力してください");
+  }
+  if (parentEventId === "") {
+    throw new Error("コメント先の投稿がありません");
+  }
+  return {
+    kind: 1,
+    created_at: createdAt ?? nowSec(),
+    tags: [["e", parentEventId, "", "root"], ...buildAutoTags()],
+    content: trimmed,
+  };
+}
+
+/**
+ * 削除（NIP-09 の kind:5）のテンプレートを構築する。
+ * 自分の褒め（kind:7）の取り消しと、自分のコメント（kind:1）の削除に使う。
+ * タグは対象ごとに ["e", "<イベントID>"] を並べる。
+ *
+ * - 対象が0件なら throw。
+ */
+export function buildDeletionTemplate(eventIds: readonly string[], createdAt?: number): EventTemplate {
+  if (eventIds.length === 0) {
+    throw new Error("削除する対象がありません");
+  }
+  return {
+    kind: 5,
+    created_at: createdAt ?? nowSec(),
+    tags: eventIds.map((id) => ["e", id]),
+    content: "",
+  };
+}
+
+/**
  * プロフィール（kind:0）のテンプレートを構築する。
  *
  * kind:0 は著者ごとに1件が正の replaceable イベントで、タグは付けない
