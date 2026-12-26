@@ -46,10 +46,14 @@
 // 最初の位置」で、どちらも場所のピンとしてのみ使う）。
 
 import { useEffect, useRef, useState } from "react";
-import { notifyContentChanged } from "../browse/content-changed.ts";
+import { notifyContentChanged, usePanelContentRefresh } from "../browse/content-changed.ts";
 import { formatTakenDate, shortPubkey } from "../browse/parse.ts";
 import { loadDerivedPlaceLocations } from "../browse/place-location.ts";
-import { loadMergedPlacesShared, placePageHref } from "../browse/place-definitions.ts";
+import {
+  invalidateMergedPlacesShared,
+  loadMergedPlacesShared,
+  placePageHref,
+} from "../browse/place-definitions.ts";
 import { PLACES, findPlace, type Place, type PlaceLocation } from "../data/places.ts";
 import { formatPlaceLocationValue } from "../nostr/place-location.ts";
 import { publishEvent } from "../nostr/client.ts";
@@ -184,6 +188,18 @@ export default function PostComposer() {
   // までは組み込み定義だけで描く。
   const [places, setPlaces] = useState<readonly Place[]>(PLACES);
   const [placesLoaded, setPlacesLoaded] = useState(false);
+  const [placesAttempt, setPlacesAttempt] = useState(0);
+
+  // 他のパネル（場所・地図）で場所が追加・編集されたら、このパネルが
+  // 次に表示されたときに共有取得を無効化して選択肢を読み直す
+  // （browse/content-changed.ts）。読み直しは一覧の差し替えだけで、
+  // 選択中（placeId）・写真・一言・開いている追加フォームには触れない。
+  // 選択中の場所が新しい一覧から消えた場合だけ、下の既存の効果が
+  // 先頭の場所へ落とす。
+  usePanelContentRefresh("/post/", () => {
+    invalidateMergedPlacesShared();
+    setPlacesAttempt((n) => n + 1);
+  });
   const [showAddPlace, setShowAddPlace] = useState(false);
   const [placeId, setPlaceId] = useState<string>(initialPlaceId);
   const [photos, setPhotos] = useState<SelectedPhoto[]>([]);
@@ -248,7 +264,9 @@ export default function PostComposer() {
   }, [place, derivedPins]);
 
   // 統合した場所一覧の取得（定義イベントで追加された場所を選択肢に出す）。
-  // 取得に失敗したら組み込み定義のままにする。
+  // 取得に失敗したら組み込み定義のままにする。他のパネルでの場所追加・
+  // 編集をきっかけに読み直すとき（placesAttempt の変化）も同じ取得で、
+  // 成功したら一覧だけを差し替える（選択中は保持される）。
   useEffect(() => {
     let cancelled = false;
     loadMergedPlacesShared()
@@ -263,7 +281,7 @@ export default function PostComposer() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [placesAttempt]);
 
   // 統合一覧の取得が終わっても選択中の場所が実在しない場合（?place= の
   // イベントIDが引けなかった等）は、先頭の場所に落とす。

@@ -1,7 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { nip19 } from "nostr-tools";
 import { getPublicKey } from "nostr-tools/pure";
+import { CONTENT_CHANGED_EVENT } from "../browse/content-changed.ts";
 import { shortPubkey } from "../browse/parse.ts";
+import { invalidateMergedPlacesShared } from "../browse/place-definitions.ts";
+import { PANEL_ACTIVATED_EVENT } from "../nav/tab-shell.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchTaggedEvents, publishEvent } from "../nostr/client.ts";
 import { generateAndStoreSecretKey, hasStoredKey, importNsec } from "../nostr/keys.ts";
@@ -964,6 +967,141 @@ describe("PostComposer", () => {
       fireEvent.click(screen.getByRole("button", { name: "続けて投稿する" }));
       // 自分の投稿でピンが立ったので、同じ場所ではもう欄が出ない。
       expect(screen.queryByText("場所のピン（任意）")).not.toBeInTheDocument();
+    });
+  });
+
+  // スライス49の再レビュー対応（should）: 他のパネル（場所・地図）で場所を
+  // 追加しても、投稿パネルの選択肢はマウント時の一覧のままだった。
+  // 表示時の再取得（browse/content-changed.ts）の配線と、読み直しが
+  // 一覧だけを差し替えること（選択中・一言・追加フォームは保持）を固定する。
+  describe("場所一覧の表示時再取得", () => {
+    const ADDED_PLACE_EVENT: NostrEvent = {
+      id: "a".repeat(64),
+      pubkey: "0".repeat(64),
+      created_at: 2000,
+      kind: 1,
+      tags: [
+        ["t", "maboroshi-photo-museum"],
+        ["place-name", "検証・新食堂"],
+        ["place-era", "1990年閉店"],
+      ],
+      content: "",
+      sig: "s".repeat(128),
+    };
+    const ADDED_PLACE_ID = "a".repeat(64);
+
+    beforeEach(() => {
+      // 統合一覧の共有取得はモジュールに残るため、この塊では毎回
+      // まっさらにしてから始める（前のテストの取得結果を持ち込まない）。
+      invalidateMergedPlacesShared();
+    });
+
+    function renderInPanel(ariaHidden: boolean) {
+      const utils = render(
+        <section data-tab-panel data-path="/post/" aria-hidden={ariaHidden}>
+          <PostComposer />
+        </section>,
+      );
+      const select = utils.container.querySelector("#post-place") as HTMLSelectElement;
+      const panel = utils.container.querySelector(
+        '[data-tab-panel][data-path="/post/"]',
+      ) as HTMLElement;
+      return { ...utils, select, panel };
+    }
+
+    function addedOption(select: HTMLSelectElement) {
+      return select.querySelector(`option[value="${ADDED_PLACE_ID}"]`);
+    }
+
+    it("他のパネルで場所が追加されたら、次に投稿パネルが表示されたときに選択肢へ出る（選択中と一言は保持）", async () => {
+      storeDummyKey();
+      fetchTaggedMock.mockResolvedValue([]);
+      const { container, select, panel } = renderInPanel(true);
+      await waitFor(() => {
+        expect(fetchTaggedMock).toHaveBeenCalled();
+      });
+      expect(addedOption(select)).toBeNull();
+      fireEvent.change(select, { target: { value: "saigawa-pool" } });
+      expect(select.value).toBe("saigawa-pool");
+      const caption = container.querySelector("#post-caption") as HTMLTextAreaElement;
+      fireEvent.change(caption, { target: { value: "思い出の味" } });
+      fetchTaggedMock.mockResolvedValue([ADDED_PLACE_EVENT]);
+      // 伏せられている間の変更では読み直さない。
+      act(() => {
+        window.dispatchEvent(new Event(CONTENT_CHANGED_EVENT));
+      });
+      expect(addedOption(select)).toBeNull();
+      panel.setAttribute("aria-hidden", "false");
+      act(() => {
+        panel.dispatchEvent(new Event(PANEL_ACTIVATED_EVENT, { bubbles: true }));
+      });
+      await waitFor(() => {
+        expect(addedOption(select)).not.toBeNull();
+      });
+      // 読み直しは一覧だけの差し替えで、選択中と一言はそのまま。
+      expect(select.value).toBe("saigawa-pool");
+      expect(caption.value).toBe("思い出の味");
+    });
+
+    it("投稿パネルが表示中の変更は、その場で選択肢を読み直す", async () => {
+      storeDummyKey();
+      fetchTaggedMock.mockResolvedValue([]);
+      const { select } = renderInPanel(false);
+      await waitFor(() => {
+        expect(fetchTaggedMock).toHaveBeenCalled();
+      });
+      expect(addedOption(select)).toBeNull();
+      fetchTaggedMock.mockResolvedValue([ADDED_PLACE_EVENT]);
+      act(() => {
+        window.dispatchEvent(new Event(CONTENT_CHANGED_EVENT));
+      });
+      await waitFor(() => {
+        expect(addedOption(select)).not.toBeNull();
+      });
+    });
+
+    it("選択中の場所が新しい一覧から消えたら、先頭の場所に落ちる", async () => {
+      storeDummyKey();
+      fetchTaggedMock.mockResolvedValue([ADDED_PLACE_EVENT]);
+      const { select } = renderInPanel(false);
+      await waitFor(() => {
+        expect(addedOption(select)).not.toBeNull();
+      });
+      fireEvent.change(select, { target: { value: ADDED_PLACE_ID } });
+      expect(select.value).toBe(ADDED_PLACE_ID);
+      fetchTaggedMock.mockResolvedValue([]);
+      act(() => {
+        window.dispatchEvent(new Event(CONTENT_CHANGED_EVENT));
+      });
+      await waitFor(() => {
+        expect(addedOption(select)).toBeNull();
+      });
+      await waitFor(() => {
+        expect(select.value).toBe("daiei-kanazawa");
+      });
+    });
+
+    it("読み直しても、開いている場所追加フォームの入力は保持される", async () => {
+      storeDummyKey();
+      fetchTaggedMock.mockResolvedValue([]);
+      const { select } = renderInPanel(false);
+      await waitFor(() => {
+        expect(fetchTaggedMock).toHaveBeenCalled();
+      });
+      fireEvent.change(select, { target: { value: "__add_place__" } });
+      const nameInput = (await screen.findByLabelText("場所の名前")) as HTMLInputElement;
+      fireEvent.change(nameInput, { target: { value: "検証・新食堂" } });
+      fetchTaggedMock.mockResolvedValue([ADDED_PLACE_EVENT]);
+      act(() => {
+        window.dispatchEvent(new Event(CONTENT_CHANGED_EVENT));
+      });
+      await waitFor(() => {
+        expect(addedOption(select)).not.toBeNull();
+      });
+      // フォームは開いたままで、入力中の名前もそのまま。
+      expect(screen.getByLabelText("場所の名前")).toBe(nameInput);
+      expect(nameInput.value).toBe("検証・新食堂");
+      expect(select.value).toBe("daiei-kanazawa");
     });
   });
 });

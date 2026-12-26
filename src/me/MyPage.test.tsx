@@ -349,6 +349,49 @@ describe("MyPage", () => {
     expect(loadOwnPostsMock).toHaveBeenCalledTimes(2);
   });
 
+  // スライス49の再レビュー対応（nit）: 自分の投稿の読み直しでは、他の島と
+  // 同じく再取得中は直前の表示を保つ（骨組みへ逆戻りさせない）。
+  it("自分の投稿を読み直す間は、直前の投稿一覧を保ち骨組みに戻さない", async () => {
+    storeLocalKey();
+    loadOwnPostsMock.mockResolvedValue([POST]);
+    const { container } = render(
+      <section data-tab-panel data-path="/me/" aria-hidden="true">
+        <MyPage />
+      </section>,
+    );
+    expect(await screen.findByText("閉店した駅前食堂")).toBeInTheDocument();
+    await vi.waitFor(() => {
+      expect(loadOwnPostsMock).toHaveBeenCalledTimes(1);
+    });
+    // 次の取得はテスト側で止めて、読み直し中の表示を見る。
+    let resolveFetch!: (posts: PhotoPost[]) => void;
+    loadOwnPostsMock.mockImplementation(
+      () =>
+        new Promise<PhotoPost[]>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    act(() => {
+      window.dispatchEvent(new Event(CONTENT_CHANGED_EVENT));
+    });
+    const panel = container.querySelector('[data-tab-panel][data-path="/me/"]');
+    panel?.setAttribute("aria-hidden", "false");
+    act(() => {
+      panel?.dispatchEvent(new Event(PANEL_ACTIVATED_EVENT, { bubbles: true }));
+    });
+    await vi.waitFor(() => {
+      expect(loadOwnPostsMock).toHaveBeenCalledTimes(2);
+    });
+    // 読み直し中も直前の投稿が見えていて、骨組みは出ていない。
+    expect(screen.getByText("閉店した駅前食堂")).toBeInTheDocument();
+    expect(container.querySelector(".skel")).toBeNull();
+    await act(async () => {
+      resolveFetch([{ ...POST, id: "id-2", caption: "新しい投稿" }]);
+    });
+    expect(await screen.findByText("新しい投稿")).toBeInTheDocument();
+    expect(screen.queryByText("閉店した駅前食堂")).not.toBeInTheDocument();
+  });
+
   it("鍵を作り直すと二段階確認のうえで npub が変わる", async () => {
     storeLocalKey();
     render(<MyPage />);

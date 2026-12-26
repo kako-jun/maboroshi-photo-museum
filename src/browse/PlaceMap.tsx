@@ -8,9 +8,11 @@
 // 定義イベント」の統合（定義イベントの場所は、定義にピンが載っていれば
 // その座標で立つ）で、導出は読み込み時にリレーから投稿を取得して行う。
 // 取得に失敗した場合は、渡された定義（組み込み）の座標だけで描く。
-// 他のパネルで投稿・場所追加・場所編集があった場合は、次に地図パネルが
-// 表示されたタイミングで共有取得を無効化し、ピンを読み直す
-// （browse/content-changed.ts。ピンは専用レイヤーに載せて丸ごと差し替える）。
+// 他のパネルで投稿・場所追加・場所編集があった場合は、共有取得を
+// 無効化してピンを読み直す（browse/content-changed.ts の
+// usePanelContentRefresh: 地図パネルが表示中ならその場で、伏せられて
+// いれば次に表示されたタイミングで。ピンは専用レイヤーに載せて
+// 丸ごと差し替える）。
 // 座標のない場所は、地図下の一覧からのみ入れる。
 // 意匠は global.css の .map-* を使う。タイル自体は標準のまま、枠とピンで寄せる。
 //
@@ -23,7 +25,7 @@ import "leaflet/dist/leaflet.css";
 import { findPlace } from "../data/places.ts";
 import { PANEL_ACTIVATED_EVENT } from "../nav/tab-shell.ts";
 import type { Place } from "../data/places.ts";
-import { CONTENT_CHANGED_EVENT } from "./content-changed.ts";
+import { usePanelContentRefresh } from "./content-changed.ts";
 import { attachCooperativeGestures } from "./cooperative-gestures.ts";
 import { PIN_ICON_ANCHOR, PIN_ICON_HTML, PIN_ICON_SIZE } from "./pin-icon.ts";
 import { pinnablePlaces } from "./pinnable.ts";
@@ -47,22 +49,24 @@ const INITIAL_ZOOM = 13;
 export default function PlaceMap({ places }: { places: readonly Place[] }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const hintRef = useRef<HTMLDivElement>(null);
+  // 地図の初期化（下の useEffect の非同期処理）が済んだあとの、ピンの
+  // 読み直し口。初期化前は null で、その間の変更は共有取得の無効化だけ
+  // 効かせておけば、初期表示の取得が新しい一覧を引く。
+  const reloadMarkersRef = useRef<(() => void) | null>(null);
+
+  // 他のパネルで投稿・場所追加・場所編集があったらピンを読み直す
+  // （content-changed.ts）。地図パネルが表示中ならその場で、伏せられて
+  // いれば次に表示されたタイミングで（他の島と同じ作法）。
+  usePanelContentRefresh("/map/", () => {
+    invalidateMergedPlacesShared();
+    reloadMarkersRef.current?.();
+  });
 
   useEffect(() => {
     let cancelled = false;
     let map: import("leaflet").Map | undefined;
     let detachGestures: (() => void) | undefined;
     let detachActivated: (() => void) | undefined;
-    // 他のパネルで投稿・場所追加・場所編集があったか。あれば、次に
-    // 地図パネルが表示されたときにピンを読み直す（content-changed.ts）。
-    let contentDirty = false;
-    const onContentChanged = () => {
-      contentDirty = true;
-    };
-    window.addEventListener(CONTENT_CHANGED_EVENT, onContentChanged);
-    const detachContentChanged = () => {
-      window.removeEventListener(CONTENT_CHANGED_EVENT, onContentChanged);
-    };
 
     void (async () => {
       const L = await import("leaflet");
@@ -73,7 +77,8 @@ export default function PlaceMap({ places }: { places: readonly Place[] }) {
       const markerLayer = L.layerGroup().addTo(map);
 
       // 統合した場所一覧と導出ピンからピンを描き直す。初期表示と、
-      // 内容が変わったあとのパネル表示時の両方で使う。
+      // 内容が変わったあとの読み直し（表示中はその場で、伏せられて
+      // いた間は表示されたタイミングで）の両方で使う。
       const loadMarkers = async (): Promise<void> => {
         // 統合した場所一覧（定義イベントで追加された場所を含む）。取得に
         // 失敗したら、渡された定義（組み込み）だけで描く。
@@ -111,21 +116,22 @@ export default function PlaceMap({ places }: { places: readonly Place[] }) {
         }
       };
 
+      // 内容変更時の読み直し口を表に出す（usePanelContentRefresh から
+      // 呼ばれる。共有取得の無効化は呼び出し側が済ませている）。
+      reloadMarkersRef.current = () => {
+        void loadMarkers();
+      };
+
       // タブシェル（スライス49）の中では、パネルは画面外にある間も
       // 実寸を持つため、この初期化は本物の寸法で効く。それでも、
       // パネルが表示側に切り替わるタイミングでは invalidateSize で
       // 寸法を合わせ直す（フォント読み込み等で実寸が変わっていた
-      // 場合の保険）。内容が変わっていれば、共有取得を無効化して
-      // ピンも読み直す。シェルの外（場所ページ等）では通知は来ない。
+      // 場合の保険）。内容の読み直しは usePanelContentRefresh が担う
+      // （表示中の変更はその場で、伏せられている間の変更は表示時に）。
       const panel = containerRef.current.closest("[data-tab-panel]");
       if (panel) {
         const onActivated = () => {
           map?.invalidateSize();
-          if (contentDirty) {
-            contentDirty = false;
-            invalidateMergedPlacesShared();
-            void loadMarkers();
-          }
         };
         panel.addEventListener(PANEL_ACTIVATED_EVENT, onActivated);
         detachActivated = () => {
@@ -153,9 +159,9 @@ export default function PlaceMap({ places }: { places: readonly Place[] }) {
 
     return () => {
       cancelled = true;
+      reloadMarkersRef.current = null;
       detachGestures?.();
       detachActivated?.();
-      detachContentChanged();
       map?.remove();
     };
   }, [places]);

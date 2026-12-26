@@ -457,7 +457,10 @@ function OwnPosts({ pubkey, reloadKey }: { pubkey: string; reloadKey: number }) 
 
   useEffect(() => {
     let cancelled = false;
-    setState({ status: "loading" });
+    // 読み直しの間は直前の表示を保つ（他の島と同じ作法。投稿済みの
+    // 一覧を骨組みに戻して画面をちらつかせない）。骨組みにするのは
+    // 初回と、失敗表示からの再試行だけ。
+    setState((prev) => (prev.status === "ready" ? prev : { status: "loading" }));
     loadOwnPosts(pubkey)
       .then((posts) => {
         if (!cancelled) setState({ status: "ready", posts });

@@ -19,6 +19,8 @@ vi.mock("./place-definitions.ts", async (importOriginal) => {
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PLACES } from "../data/places.ts";
+import { PANEL_ACTIVATED_EVENT } from "../nav/tab-shell.ts";
+import { CONTENT_CHANGED_EVENT } from "./content-changed.ts";
 import SearchPage from "./SearchPage.tsx";
 import type { PhotoPost } from "./parse.ts";
 
@@ -191,5 +193,66 @@ describe("SearchPage", () => {
     const img = await screen.findByRole("img");
     expect(img).toHaveAttribute("src", "https://example.com/daiei.jpg");
     expect(loadSearchPostsMock).toHaveBeenCalledTimes(2);
+  });
+
+  // スライス49の再レビュー対応（should）: 他のパネルで場所が追加されても、
+  // 絞り込み対象がマウント時の一覧のままでは、その場所を名前で探せない。
+  // 表示時の再取得（content-changed.ts）の配線を固定する。
+  it("他のパネルで場所が追加されたら、次に探すパネルが表示されたときにその場所も探せる", async () => {
+    const addedPlace = {
+      id: "d".repeat(64),
+      name: "旧・山田商店",
+      eraNote: "1998年閉店",
+    };
+    loadSearchPostsMock.mockResolvedValue([]);
+    const { container } = render(
+      <section data-tab-panel data-path="/search/" aria-hidden="true">
+        <SearchPage />
+      </section>,
+    );
+    await act(async () => {});
+    expect(loadMergedPlacesMock).toHaveBeenCalledTimes(1);
+    loadMergedPlacesMock.mockResolvedValue([...PLACES, addedPlace]);
+    // 伏せられている間の変更は印だけ付ける（読み直さない）。
+    act(() => {
+      window.dispatchEvent(new Event(CONTENT_CHANGED_EVENT));
+    });
+    expect(loadMergedPlacesMock).toHaveBeenCalledTimes(1);
+    const panel = container.querySelector('[data-tab-panel][data-path="/search/"]');
+    panel?.setAttribute("aria-hidden", "false");
+    act(() => {
+      panel?.dispatchEvent(new Event(PANEL_ACTIVATED_EVENT, { bubbles: true }));
+    });
+    await act(async () => {});
+    expect(loadMergedPlacesMock).toHaveBeenCalledTimes(2);
+    // 読み直した一覧で探すと、追加された場所が見つかる。
+    searchFor(container, "山田商店");
+    const link = await screen.findByRole("link", { name: /旧・山田商店/ });
+    expect(link).toHaveAttribute("href", `/place/?id=${addedPlace.id}`);
+  });
+
+  it("探すパネルが表示中の変更は、その場で絞り込み対象を読み直す", async () => {
+    const addedPlace = {
+      id: "d".repeat(64),
+      name: "旧・山田商店",
+      eraNote: "1998年閉店",
+    };
+    loadSearchPostsMock.mockResolvedValue([]);
+    const { container } = render(
+      <section data-tab-panel data-path="/search/" aria-hidden="false">
+        <SearchPage />
+      </section>,
+    );
+    await act(async () => {});
+    expect(loadMergedPlacesMock).toHaveBeenCalledTimes(1);
+    loadMergedPlacesMock.mockResolvedValue([...PLACES, addedPlace]);
+    act(() => {
+      window.dispatchEvent(new Event(CONTENT_CHANGED_EVENT));
+    });
+    await act(async () => {});
+    expect(loadMergedPlacesMock).toHaveBeenCalledTimes(2);
+    searchFor(container, "山田商店");
+    const link = await screen.findByRole("link", { name: /旧・山田商店/ });
+    expect(link).toHaveAttribute("href", `/place/?id=${addedPlace.id}`);
   });
 });
