@@ -4,6 +4,11 @@
 // 定義イベントで追加した場所は静的生成できない。そこで汎用の場所ページ
 // （/place/?id=<場所ID>）が、ブラウザ側で場所の定義を引き直して描く。
 // 組み込みの ID が指定された場合も、定義（places.ts）からそのまま描く。
+// スライス52以降、場所の詳細はタブシェルの場所パネルの内側の層に
+// 同居し、この画面（PlaceDetailScreen）は層の中の島
+// （ShellPlaceDetail）から場所 ID を渡されて描くのが本線になった。
+// このファイルの default export（URL の ?id= から引く形）は、
+// 単体テストと、層の外で描く場合の互換のために残す。
 // 定義が引けた後の実データ欄は、静的ページと同じ PlaceDetail 島を使う。
 // 読み込み中は文言を出さず、見出し・投稿ボタン・集まり具合・写真領域の骨組みを
 // 予約箱（.place-page-reserve）に置く（スライス21）。予約は読み込み中
@@ -27,20 +32,41 @@ type PageState =
   | { status: "notfound" }
   | { status: "ready"; place: Place };
 
-export default function DynamicPlacePage() {
-  const [state, setState] = useState<PageState>({ status: "loading" });
+/**
+ * 場所の詳細の画面本体。場所 ID を受け取って定義を引き、見出し・
+ * 投稿導線・編集入口・実データ欄を描く。
+ * placeId が null の間は「ID 未定」として読み込み中の骨組みを出す
+ * （汎用ページが URL から ID を読むまでの間）。空文字は
+ * 「見つからない」表示にする。
+ */
+export function PlaceDetailScreen({ placeId }: { placeId: string | null }) {
+  // 組み込みの場所は定義（places.ts）が手元にあるため、初期状態から
+  // 描ける。こうすると SSR の静的 HTML に見出し・時代メモ・投稿導線
+  // まで載る（JS が効かない環境でも場所名が見える。スライス52の
+  // レビュー指摘）。層の中で開き直すときは ShellPlaceDetail が key を
+  // 替えて作り直すため、この初期化が開くたびに効く。
+  const [state, setState] = useState<PageState>(() => {
+    if (placeId !== null && placeId !== "") {
+      const builtIn = findPlace(placeId);
+      if (builtIn !== undefined) return { status: "ready", place: builtIn };
+    }
+    return { status: "loading" };
+  });
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(false);
   // 編集成功時に実データ欄（ピン・集まり具合）を取り直すための世代。
   const [detailKey, setDetailKey] = useState(0);
 
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("id") ?? "";
-    if (id === "") {
+    if (placeId === null) {
+      setState({ status: "loading" });
+      return;
+    }
+    if (placeId === "") {
       setState({ status: "notfound" });
       return;
     }
-    const builtIn = findPlace(id);
+    const builtIn = findPlace(placeId);
     if (builtIn !== undefined) {
       setState({ status: "ready", place: builtIn });
       document.title = `${builtIn.name} | まぼろし写真館`;
@@ -51,7 +77,7 @@ export default function DynamicPlacePage() {
     loadMergedPlaces()
       .then((places) => {
         if (cancelled) return;
-        const place = places.find((candidate) => candidate.id === id);
+        const place = places.find((candidate) => candidate.id === placeId);
         if (place === undefined) {
           setState({ status: "notfound" });
         } else {
@@ -65,7 +91,7 @@ export default function DynamicPlacePage() {
     return () => {
       cancelled = true;
     };
-  }, [attempt]);
+  }, [attempt, placeId]);
 
   if (state.status === "loading") {
     return (
@@ -114,7 +140,7 @@ export default function DynamicPlacePage() {
       <div className="feed-status">
         <p>場所が見つかりませんでした。場所の一覧から探してください。</p>
         <p>
-          <a className="post-place-link" href="/">
+          <a className="post-place-link" href="/" data-place-back>
             場所の一覧へ
           </a>
         </p>
@@ -127,7 +153,7 @@ export default function DynamicPlacePage() {
   return (
     <>
       <header className="place-head">
-        <a className="back" href="/">
+        <a className="back" href="/" data-place-back>
           <svg className="back-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M20.5 12H4.5M10.5 5.5L4 12l6.5 6.5" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
@@ -167,4 +193,17 @@ export default function DynamicPlacePage() {
       <PlaceDetail key={detailKey} place={place} />
     </>
   );
+}
+
+/**
+ * 汎用場所ページ（/place/?id=<場所ID>）の島としての入口。
+ * URL のクエリから場所 ID を読んで PlaceDetailScreen に渡す。
+ * シェルの層の中では ShellPlaceDetail が同じ画面を ID 指定で描く。
+ */
+export default function DynamicPlacePage() {
+  const [placeId, setPlaceId] = useState<string | null>(null);
+  useEffect(() => {
+    setPlaceId(new URLSearchParams(window.location.search).get("id") ?? "");
+  }, []);
+  return <PlaceDetailScreen placeId={placeId} />;
 }

@@ -4,6 +4,8 @@ import MapPanel from "./panels/MapPanel.astro";
 import SearchPanel from "./panels/SearchPanel.astro";
 import PostPanel from "./panels/PostPanel.astro";
 import MePanel from "./panels/MePanel.astro";
+import ShellPlaceDetail from "../browse/ShellPlaceDetail.tsx";
+import { PLACES } from "../data/places.ts";
 
 // タブシェル（スライス49）。5つのタブ画面を1つの画面の中の5パネル
 // として持ち、下部タブはパネルの外に常駐させる。タブ間移動では
@@ -13,12 +15,22 @@ import MePanel from "./panels/MePanel.astro";
 // body はこのシェルに初期タブを渡して描く。初期位置は SSR の時点で
 // track の transform に焼き込むため、開いたタブが最初から表示され、
 // 違うパネルが一瞬見えることはない。
+// 場所ページ（place/[id] と place/index）もこのシェルで描く
+// （スライス52）: 場所パネル（パネル0）の内側に場所の詳細の層
+// （.shell-place）を同居させ、場所ページでは開いた状態で始める。
+// 層の中身は ShellPlaceDetail 島が描く。
 
 interface Props {
   initialIndex: number;
+  /** 場所ページ（組み込み）で最初から開いておく場所の ID。 */
+  initialPlaceId?: string;
+  /** 汎用場所ページ（/place/?id=…）: 層を開いた状態で始め、
+   *  開く場所は島が URL のクエリから読む。 */
+  placeFromQuery?: boolean;
 }
 
-const { initialIndex } = Astro.props;
+const { initialIndex, initialPlaceId, placeFromQuery } = Astro.props;
+const placeLayerOpen = initialPlaceId !== undefined || placeFromQuery === true;
 
 // タブの並び（場所／地図／探す／投稿する／マイページ）と、各タブの
 // 題（切り替え時に document.title を合わせるための控え）。
@@ -32,7 +44,13 @@ const TABS = [
 ] as const;
 ---
 
-<div class="shell" data-initial-index={initialIndex}>
+<div
+  class="shell"
+  data-initial-index={initialIndex}
+  data-place-names={JSON.stringify(
+    Object.fromEntries(PLACES.map((place) => [place.id, place.name])),
+  )}
+>
   <div
     class="shell-track"
     style={`transform: translateX(${-initialIndex * 100}%)`}
@@ -40,11 +58,19 @@ const TABS = [
     <section
       class="shell-panel"
       data-tab-panel
+      data-place-host
       data-path={TABS[0].path}
       data-title={TABS[0].title}
       aria-hidden={initialIndex !== 0}
     >
       <HomePanel />
+      <div class="shell-place" data-place-layer hidden={!placeLayerOpen}>
+        <ShellPlaceDetail
+          client:load
+          initialPlaceId={initialPlaceId}
+          fromQuery={placeFromQuery}
+        />
+      </div>
     </section>
     <section
       class="shell-panel"

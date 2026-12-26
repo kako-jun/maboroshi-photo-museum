@@ -3,6 +3,7 @@ import {
   DRAG_LOCK_MIN_PX,
   SWIPE_MIN_X_PX,
   isSwipeExcludedTarget,
+  placeIdForUrl,
   swipeDirection,
   tabIndexForPath,
   targetIndexForSwipe,
@@ -67,5 +68,32 @@ describe("isSwipeExcludedTarget", () => {
 
   it("ロック開始の移動量は正の値", () => {
     expect(DRAG_LOCK_MIN_PX).toBeGreaterThan(0);
+  });
+});
+
+describe("placeIdForUrl", () => {
+  const url = (href: string) => new URL(href, "https://example.com/");
+
+  it("組み込みの場所ページ（/place/<場所ID>/）から ID を引く", () => {
+    expect(placeIdForUrl(url("/place/daiei-kanazawa/"))).toBe("daiei-kanazawa");
+    expect(placeIdForUrl(url("/place/daiei-kanazawa"))).toBe("daiei-kanazawa");
+  });
+
+  it("汎用場所ページ（/place/?id=）から ID を引く", () => {
+    const id = "a".repeat(64);
+    expect(placeIdForUrl(url(`/place/?id=${id}`))).toBe(id);
+    expect(placeIdForUrl(url(`/place?id=${id}`))).toBe(id);
+  });
+
+  it("/place/ 自体（id なし）は空文字（見つからない表示の層として扱う）", () => {
+    expect(placeIdForUrl(url("/place/"))).toBe("");
+    expect(placeIdForUrl(url("/place/?other=1"))).toBe("");
+  });
+
+  it("場所ページでない URL は null", () => {
+    expect(placeIdForUrl(url("/"))).toBeNull();
+    expect(placeIdForUrl(url("/map/"))).toBeNull();
+    expect(placeIdForUrl(url("/post/?place=abc"))).toBeNull();
+    expect(placeIdForUrl(url("/place/a/b/"))).toBeNull();
   });
 });
