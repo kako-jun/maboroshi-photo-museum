@@ -227,6 +227,40 @@ body.shell-body {
   padding-bottom: 20px;
   touch-action: pan-y pinch-zoom;
 }
+/* 場所の詳細の層（スライス52）。場所パネル（パネル0）の内側に
+   絶対配置で重ね、パネル全体を覆う。パネルの内側にあるため、
+   詳細を開いたまま横スワイプすればパネルごと滑って隣のタブが
+   見え始め、下部タブ（パネルの外）は常に見えたままになる。
+   スクロールは層自身が持ち（パネル側は覆われて動かない）、
+   touch-action はパネルと同じ（縦は層のスクロール、横は
+   シェルのスワイプが受ける）。地は夜空（body::before と同じ
+   グラデーション＋星屑）を不透明に敷き、下の場所一覧が
+   透けないようにする。 */
+.shell-panel[data-place-host] {
+  position: relative;
+}
+.shell-place {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 20px;
+  touch-action: pan-y pinch-zoom;
+  background-color: var(--bg0);
+  background-image:
+    radial-gradient(1.5px 1.5px at 12% 8%, rgba(255, 255, 255, 0.5) 50%, transparent 51%),
+    radial-gradient(1px 1px at 78% 14%, rgba(255, 255, 255, 0.4) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 33% 22%, rgba(255, 255, 255, 0.33) 50%, transparent 51%),
+    radial-gradient(1px 1px at 58% 6%, rgba(255, 255, 255, 0.44) 50%, transparent 51%),
+    radial-gradient(1px 1px at 88% 30%, rgba(255, 255, 255, 0.33) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 6% 38%, rgba(255, 255, 255, 0.27) 50%, transparent 51%),
+    radial-gradient(120% 60% at 50% 0%, #1b2a6b 0%, var(--bg1) 45%, var(--bg0) 100%);
+}
+.shell-place[hidden] {
+  display: none;
+}
 body.shell-body > nav {
   position: static;
   left: auto;

@@ -28,8 +28,19 @@
 //     ヒーローのボタン、各パネルの「場所の一覧へ」等）はクリックを
 //     受けてパネル切り替えに変える。クエリ付きのリンク
 //     （/post/?place=… 等）は意味を持つため従来どおりページ
-//     読み込みにする。場所ページ等のタブ外画面は従来どおりの
-//     独立ページで、そちらにはシェルは無い。
+//     読み込みにする。
+//   - 場所ページもシェルの内側にある（スライス52）: 場所の詳細は
+//     場所パネル（パネル0）の内側の層（.shell-place）として同居し、
+//     場所へのリンク（場所カード・地図のピン・探すの結果・
+//     マイページの投稿・活動ログ等）はクリックを受けてその層を
+//     開く（文書遷移なし）。層はパネルの内側にあるため、詳細を
+//     開いたまま横スワイプすればパネルごと滑って隣のタブへ移り、
+//     下部タブのタップでも全タブへ移れる（階層によらずどこから
+//     でもタブ移動できる）。場所ページの URL（/place/<場所ID>/ と
+//     /place/?id=<場所ID>）へ直接アクセスした場合は、そのページ
+//     自身がシェル＋詳細が開いた状態で描かれる。詳細の「戻る」は
+//     層を閉じて場所タブの一覧へ戻り、ブラウザの戻る・進むにも
+//     URL から追随する。
 //   - パネルは生き続けるため、投稿パネルの入力状態や各パネルの
 //     スクロール位置はタブを往復しても保持される。
 //
@@ -83,6 +94,11 @@ export const DRAG_LOCK_MIN_PX = 12;
  *  直したい処理が受ける。 */
 export const PANEL_ACTIVATED_EVENT = "maboroshi:panel-activated";
 
+/** 場所の詳細の層を開くときに window へ送る通知（スライス52）。
+ *  detail は { placeId }。層の中の島（browse/ShellPlaceDetail）が
+ *  受けて、その場所の詳細を描き直す。 */
+export const PLACE_OPEN_EVENT = "maboroshi:place-open";
+
 const TRANSITION_MS = 280;
 const SLIDE_EASING = "cubic-bezier(0.3, 0.7, 0.4, 1)";
 /** 端で隣が無い方向へ引いたときの抵抗（指の動きに対する倍率）。 */
@@ -91,11 +107,34 @@ const EDGE_RESISTANCE = 0.35;
 export type SwipeDirection = "next" | "prev";
 
 /** パス名から下部タブの位置（0始まり）を返す。タブ外は -1。
- *  シェルが扱うのは5タブのパスだけ（場所ページ等はタブ外）。 */
+ *  シェルがタブとして扱うのは5タブのパスだけ（場所ページは
+ *  placeIdForUrl が別に扱う）。 */
 export function tabIndexForPath(pathname: string): number {
   const normalized =
     pathname === "/" ? "/" : `${pathname.replace(/\/+$/, "")}/`;
   return (TAB_PATHS as readonly string[]).indexOf(normalized);
+}
+
+/** URL が場所ページなら場所 ID を返す（スライス52）。タブページ
+ *  等の場所ページでない URL は null。
+ *  - 組み込みの場所: /place/<場所ID>/（末尾スラッシュなしも可）
+ *  - 定義イベントの場所: /place/?id=<場所ID>
+ *  - /place/ 自体（id なし）は、汎用ページの「見つからない」表示に
+ *    対応するため空文字を返す（呼び出し側は null でなければ場所の
+ *    層として扱う）。 */
+export function placeIdForUrl(url: URL): string | null {
+  const segment = /^\/place\/([^/]+)\/?$/.exec(url.pathname);
+  if (segment?.[1] !== undefined) {
+    try {
+      return decodeURIComponent(segment[1]);
+    } catch {
+      return segment[1];
+    }
+  }
+  if (url.pathname === "/place/" || url.pathname === "/place") {
+    return url.searchParams.get("id") ?? "";
+  }
+  return null;
 }
 
 /** スワイプの移動量から進む方向を決める。閾値に届かなければ null。
@@ -161,7 +200,9 @@ function prefersReducedMotion(): boolean {
 type GestureState = "idle" | "pending" | "locked" | "dead";
 
 /** タブシェルの初期化。components/TabShell.astro のモジュール
- *  スクリプトから呼ぶ。シェルの無い画面（場所ページ等）では何もしない。
+ *  スクリプトから呼ぶ。シェルの無い画面では何もしない。
+ *  場所の詳細の層（[data-place-layer]）が無いシェルでは、場所の
+ *  受け替えは行わない（従来どおりのタブだけのシェルとして動く）。
  *  戻り値は後始末関数（付けたリスナを全て外す。テスト用）。 */
 export function initTabShell(): () => void {
   const noop = () => {};
@@ -191,6 +232,14 @@ export function initTabShell(): () => void {
         ? fromAttr
         : 0;
 
+  // 場所の詳細の層（スライス52）。場所パネル（パネル0）の内側に
+  // あり、SSR の時点で開いている（場所ページへの直接アクセス）か
+  // 閉じている（タブページ）かは hidden 属性が正。層が開いている
+  // 間は current は必ず 0（詳細は場所タブの内側という不変条件）。
+  const placeLayer =
+    panels[0]?.querySelector<HTMLElement>("[data-place-layer]") ?? null;
+  let placeOpen = placeLayer !== null && !placeLayer.hidden;
+
   const viewportWidth = () => shell.clientWidth || window.innerWidth;
 
   function setTrack(offsetPx: number, animate: boolean): void {
@@ -218,8 +267,19 @@ export function initTabShell(): () => void {
       if (i === current) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     });
-    const title = panels[current]?.dataset.title;
-    if (title) document.title = title;
+    // 場所の詳細が開いている間、題は詳細側（場所名）が正。
+    // パネルの題で上書きしない（閉じたときにここで戻る）。
+    if (!placeOpen) {
+      const title = panels[current]?.dataset.title;
+      if (title) document.title = title;
+    }
+  }
+
+  /** 場所の詳細の層を閉じる（見た目だけ。履歴は触らない）。
+   *  題は syncChrome でパネルのものへ戻る。 */
+  function hidePlaceLayer(): void {
+    placeOpen = false;
+    if (placeLayer) placeLayer.hidden = true;
   }
 
   /** タブを切り替える。履歴への積み方とアニメーションの有無を選べる。 */
@@ -229,6 +289,11 @@ export function initTabShell(): () => void {
   ): void {
     const push = options.push ?? true;
     const animate = options.animate ?? true;
+    if (placeOpen && index !== 0) {
+      // 詳細は場所タブの内側。他タブへ移るときは層を閉じる
+      // （履歴は切り替え先のタブ URL がこの後で積まれる）。
+      hidePlaceLayer();
+    }
     if (index !== current) {
       current = index;
       setTrack(restOffset(), animate);
@@ -245,6 +310,65 @@ export function initTabShell(): () => void {
       } catch {
         // 履歴に積めない環境では切り替えだけ行う。
       }
+    }
+  }
+
+  /** 場所の詳細の層を開く。場所タブ（パネル0）へ移ってから層を
+   *  見せ、層の中の島へ通知する。履歴への積み方は選べる。 */
+  function showPlace(
+    placeId: string,
+    options: { push?: boolean; href?: string } = {},
+  ): void {
+    if (!placeLayer) return;
+    if (current !== 0) {
+      activate(0, { push: false });
+    }
+    placeOpen = true;
+    placeLayer.hidden = false;
+    placeLayer.scrollTop = 0;
+    window.dispatchEvent(
+      new CustomEvent(PLACE_OPEN_EVENT, { detail: { placeId } }),
+    );
+    if (options.push && options.href) {
+      try {
+        history.pushState({ tabShellIndex: 0, placeId }, "", options.href);
+      } catch {
+        // 履歴に積めない環境では開くだけ行う。
+      }
+    }
+  }
+
+  /** 場所の詳細の層を閉じて場所タブの一覧へ戻る。 */
+  function closePlace(options: { push?: boolean } = {}): void {
+    if (!placeLayer || !placeOpen) return;
+    hidePlaceLayer();
+    syncChrome();
+    if (options.push) {
+      try {
+        history.pushState({ tabShellIndex: 0 }, "", TAB_PATHS[0]);
+      } catch {
+        // 履歴に積めない環境では閉じるだけ行う。
+      }
+    }
+  }
+
+  /** 現在の URL に表示状態を合わせる（戻る・進む／bfcache 復元用）。
+   *  場所ページの URL なら詳細を開き、タブ URL なら詳細を閉じて
+   *  そのタブにする。履歴には積まない。 */
+  function syncFromLocation(): void {
+    const placeId = placeLayer
+      ? placeIdForUrl(new URL(window.location.href))
+      : null;
+    if (placeId !== null) {
+      showPlace(placeId, { push: false });
+      return;
+    }
+    if (placeOpen) closePlace({ push: false });
+    const index = tabIndexForPath(window.location.pathname);
+    if (index >= 0 && index !== current) {
+      activate(index, { push: false });
+    } else if (index >= 0) {
+      syncChrome();
     }
   }
 
@@ -272,6 +396,31 @@ export function initTabShell(): () => void {
       return;
     }
     if (url.origin !== window.location.origin) return;
+    // 場所の詳細の中の「戻る」（data-place-back）は、詳細を閉じて
+    // 場所タブの一覧へ戻す（スライス52）。href は "/" だが、詳細が
+    // 開いている間はタブ切り替えではなく層を閉じる操作になる。
+    if (
+      placeLayer &&
+      placeOpen &&
+      anchor.hasAttribute("data-place-back") &&
+      anchor.closest("[data-place-layer]") !== null
+    ) {
+      event.preventDefault();
+      closePlace({ push: true });
+      return;
+    }
+    // 場所ページへのリンクは、シェルの中では文書遷移にせず詳細の
+    // 層を開く（スライス52）。定義イベントの場所の URL は
+    // クエリ（?id=）を持つため、クエリの判定より先に見る。
+    const placeId = placeLayer ? placeIdForUrl(url) : null;
+    if (placeId !== null) {
+      event.preventDefault();
+      showPlace(placeId, {
+        push: true,
+        href: `${url.pathname}${url.search}`,
+      });
+      return;
+    }
     // クエリ付き（/post/?place=… のような意味のある指定）は従来どおり
     // ページ読み込みにする。シェル内のタブリンクにクエリは無い。
     if (url.search) return;
@@ -279,6 +428,9 @@ export function initTabShell(): () => void {
     if (index < 0) return;
     event.preventDefault();
     if (index === current) {
+      // 詳細が開いているときの表示中タブのタップは、詳細を閉じて
+      // 一覧へ戻る（あわせてパネルを先頭へ戻す）。
+      if (placeOpen) closePlace({ push: true });
       // 表示中のタブのタップは、その パネルを先頭へ戻す
       // （従来の再読み込みで先頭に戻っていた感覚の代替）。
       panels[current]?.scrollTo({ top: 0, behavior: "smooth" });
@@ -290,10 +442,7 @@ export function initTabShell(): () => void {
 
   // ---- 戻る・進む ------------------------------------------------------
   const onPopstate = () => {
-    const index = tabIndexForPath(window.location.pathname);
-    if (index >= 0 && index !== current) {
-      activate(index, { push: false });
-    }
+    syncFromLocation();
   };
   window.addEventListener("popstate", onPopstate);
 
@@ -440,13 +589,9 @@ export function initTabShell(): () => void {
   const onPageshow = (event: PageTransitionEvent) => {
     if (!event.persisted) return;
     // bfcache 復元時は、ドラッグ途中の見た目が残らないよう現在位置に
-    // 揃え直し、URL と現在タブのずれも直す。
+    // 揃え直し、URL と表示状態（タブ・場所の詳細）のずれも直す。
     state = "idle";
-    const index = tabIndexForPath(window.location.pathname);
-    if (index >= 0 && index !== current) {
-      current = index;
-      syncChrome();
-    }
+    syncFromLocation();
     setTrack(restOffset(), false);
   };
   window.addEventListener("pageshow", onPageshow);
