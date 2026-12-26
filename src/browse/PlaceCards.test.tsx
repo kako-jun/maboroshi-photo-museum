@@ -26,16 +26,28 @@ function post(id: string, authorLabel = "01234567…cdef"): PhotoPost {
     pubkey: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
     authorLabel,
     createdAt: 1766625000,
-    dateLabel: "2026年12月24日 10:30",
+    dateLabel: "2026年12月24日",
     caption: "",
     imageUrls: ["https://example.com/a.jpg"],
+    media: [
+      {
+        url: "https://example.com/a.jpg",
+        mime: "image/jpeg",
+        isVideo: false,
+        durationSec: null,
+      },
+    ],
+    generated: false,
     takenDates: [null],
     takenLabel: null,
   };
 }
 
 function placePosts(placeId: string, count: number): PlacePosts {
-  return { posts: Array.from({ length: count }, (_, i) => post(`${placeId}-${i}`)) };
+  return {
+    posts: Array.from({ length: count }, (_, i) => post(`${placeId}-${i}`)),
+    generatedPosts: [],
+  };
 }
 
 describe("PlaceCards", () => {

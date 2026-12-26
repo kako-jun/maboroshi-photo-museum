@@ -61,6 +61,60 @@ describe("loadPlacePosts", () => {
     expect(posts.map((p) => p.id)).toEqual(["hit"]);
   });
 
+  it("生成物の投稿は posts に入れず generatedPosts に分ける（スライス50）", async () => {
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: "photo",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "daiei-kanazawa"],
+        ],
+      }),
+      event({
+        id: "gen",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "daiei-kanazawa"],
+          ["generated", "ai"],
+          ["imeta", "url https://example.com/gen.jpg", "m image/jpeg"],
+        ],
+        content: "https://example.com/gen.jpg",
+      }),
+      event({
+        id: "gen-video",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "daiei-kanazawa"],
+          ["generated", "ai"],
+          ["imeta", "url https://example.com/movie.mp4", "m video/mp4", "duration 12"],
+        ],
+        content: "https://example.com/movie.mp4",
+      }),
+    ]);
+    const { posts, generatedPosts } = await loadPlacePosts("daiei-kanazawa");
+    expect(posts.map((p) => p.id)).toEqual(["photo"]);
+    expect(generatedPosts.map((p) => p.id)).toEqual(["gen", "gen-video"]);
+    expect(generatedPosts[1]?.media[0]?.isVideo).toBe(true);
+  });
+
+  it("生成物の投稿に place-location が付いていてもピンは導出しない（スライス50）", async () => {
+    fetchTaggedEventsMock.mockResolvedValue([
+      event({
+        id: "gen-with-pin",
+        tags: [
+          ["t", "maboroshi-photo-museum"],
+          ["place", "saigawa-pool"],
+          ["generated", "ai"],
+          ["place-location", "36.0,136.0"],
+          ["imeta", "url https://example.com/gen.jpg", "m image/jpeg"],
+        ],
+        content: "https://example.com/gen.jpg",
+      }),
+    ]);
+    const { location } = await loadPlacePosts("saigawa-pool");
+    expect(location).toBeUndefined();
+  });
+
   it("face タグの無い投稿も写真として数える", async () => {
     fetchTaggedEventsMock.mockResolvedValue([
       event({

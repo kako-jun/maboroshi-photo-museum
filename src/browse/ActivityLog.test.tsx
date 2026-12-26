@@ -33,9 +33,16 @@ function post(
     pubkey,
     authorLabel,
     createdAt,
-    dateLabel: "2026年12月24日 10:30",
+    dateLabel: "2026年12月24日",
     caption: "",
     imageUrls: Array.from({ length: imageCount }, (_, i) => `https://example.com/${id}-${i}.jpg`),
+    media: Array.from({ length: imageCount }, (_, i) => ({
+      url: `https://example.com/${id}-${i}.jpg`,
+      mime: "image/jpeg",
+      isVideo: false,
+      durationSec: null,
+    })),
+    generated: false,
     takenDates: [null],
     takenLabel: null,
   };
@@ -52,7 +59,7 @@ describe("ActivityLog", () => {
 
   it("他のパネルで投稿があれば、次に場所パネルが表示されたときに読み直す", async () => {
     const v1 = new Map<string, PlacePosts>([
-      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 1, ALICE)] }],
+      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 1, ALICE)], generatedPosts: [] }],
     ]);
     const v2 = new Map<string, PlacePosts>([
       [
@@ -62,6 +69,7 @@ describe("ActivityLog", () => {
             post("p1", "ありす", 100, 1, ALICE),
             post("p2", "ぼぶ", 200, 1, BOB),
           ],
+          generatedPosts: [],
         },
       ],
     ]);
@@ -125,11 +133,12 @@ describe("ActivityLog", () => {
 
   it("要約行の協力者は全場所を通じた distinct 数、写真は総数で出す", async () => {
     const byPlace = new Map<string, PlacePosts>([
-      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 2, ALICE)] }],
+      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 2, ALICE)], generatedPosts: [] }],
       [
         "saigawa-pool",
         {
           posts: [post("p2", "ありす", 200, 1, ALICE), post("p3", "ぼぶ", 300, 3, BOB)],
+          generatedPosts: [],
         },
       ],
     ]);
@@ -142,8 +151,8 @@ describe("ActivityLog", () => {
 
   it("最近の投稿を新しい順に「○○さんが 〈場所名〉 に写真を ○枚 寄せました」で出す", async () => {
     const byPlace = new Map<string, PlacePosts>([
-      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 1)] }],
-      ["saigawa-pool", { posts: [post("p2", "ぼぶ", 200, 2)] }],
+      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 1)], generatedPosts: [] }],
+      ["saigawa-pool", { posts: [post("p2", "ぼぶ", 200, 2)], generatedPosts: [] }],
     ]);
     loadSharedMock.mockResolvedValue({ places: PLACES, byPlace });
     render(<ActivityLog />);
@@ -155,7 +164,7 @@ describe("ActivityLog", () => {
 
   it("活動の行がある実表示では、読み込み中と同じ高さの予約を保つ", async () => {
     const byPlace = new Map<string, PlacePosts>([
-      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 1)] }],
+      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 1)], generatedPosts: [] }],
     ]);
     loadSharedMock.mockResolvedValue({ places: PLACES, byPlace });
     const { container } = render(<ActivityLog />);
@@ -173,7 +182,7 @@ describe("ActivityLog", () => {
       eraNote: "1998年閉店",
     };
     const byPlace = new Map<string, PlacePosts>([
-      [addedPlace.id, { posts: [post("p9", "ちゃみ", 300, 3)] }],
+      [addedPlace.id, { posts: [post("p9", "ちゃみ", 300, 3)], generatedPosts: [] }],
     ]);
     loadSharedMock.mockResolvedValue({ places: [...PLACES, addedPlace], byPlace });
     render(<ActivityLog />);
@@ -199,7 +208,7 @@ describe("ActivityLog", () => {
 
   it("再読み込みで取得し直し、成功すれば要約行と活動を出す", async () => {
     const byPlace = new Map<string, PlacePosts>([
-      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 1)] }],
+      ["daiei-kanazawa", { posts: [post("p1", "ありす", 100, 1)], generatedPosts: [] }],
     ]);
     loadSharedMock
       .mockRejectedValueOnce(new Error("no relay reachable"))

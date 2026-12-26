@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isValidPhotoDate, photoDateFromExifDateTime } from "./photo-date.ts";
+import {
+  isValidPhotoDate,
+  isValidPhotoYear,
+  photoDateFromExifDateTime,
+  photoYearFromExifDateTime,
+  photoYearFromTaken,
+} from "./photo-date.ts";
 
 describe("isValidPhotoDate", () => {
   it("通常の日付は true", () => {
@@ -57,5 +63,52 @@ describe("photoDateFromExifDateTime", () => {
     expect(photoDateFromExifDateTime("")).toBeNull();
     expect(photoDateFromExifDateTime("not a date")).toBeNull();
     expect(photoDateFromExifDateTime("1995年5月1日")).toBeNull();
+  });
+});
+
+describe("isValidPhotoYear", () => {
+  it("4桁の年は true", () => {
+    expect(isValidPhotoYear("1995")).toBe(true);
+    expect(isValidPhotoYear("2026")).toBe(true);
+  });
+
+  it("年 0 と形式違いは false", () => {
+    expect(isValidPhotoYear("0000")).toBe(false);
+    expect(isValidPhotoYear("")).toBe(false);
+    expect(isValidPhotoYear("199")).toBe(false);
+    expect(isValidPhotoYear("19955")).toBe(false);
+    expect(isValidPhotoYear("1995-05-01")).toBe(false);
+    expect(isValidPhotoYear(" 1995")).toBe(false);
+  });
+});
+
+describe("photoYearFromTaken", () => {
+  it("年だけの値はそのまま返す", () => {
+    expect(photoYearFromTaken("1995")).toBe("1995");
+  });
+
+  it("完全な日付からは年だけを取り出す（既存形式の読み取り）", () => {
+    expect(photoYearFromTaken("1995-05-01")).toBe("1995");
+    expect(photoYearFromTaken("1998-10-31")).toBe("1998");
+  });
+
+  it("実在しない日付・不正な値は null", () => {
+    expect(photoYearFromTaken("2023-02-29")).toBeNull();
+    expect(photoYearFromTaken("1995/05/01")).toBeNull();
+    expect(photoYearFromTaken("")).toBeNull();
+    expect(photoYearFromTaken("abc")).toBeNull();
+  });
+});
+
+describe("photoYearFromExifDateTime", () => {
+  it("EXIF の日時から年だけを取り出す", () => {
+    expect(photoYearFromExifDateTime("1995:05:01 12:34:56")).toBe("1995");
+    expect(photoYearFromExifDateTime("1995-05-01 12:34:56")).toBe("1995");
+  });
+
+  it("存在しない日付の年は採用しない", () => {
+    expect(photoYearFromExifDateTime("2023:02:29 12:00:00")).toBeNull();
+    expect(photoYearFromExifDateTime("0000:00:00 00:00:00")).toBeNull();
+    expect(photoYearFromExifDateTime("not a date")).toBeNull();
   });
 });

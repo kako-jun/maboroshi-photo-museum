@@ -6,6 +6,8 @@ import {
   extractImetaImageUrls,
   firstTagValue,
   formatDateTime,
+  formatDurationSec,
+  isGeneratedPost,
   parsePhotoPlaceId,
   parsePhotoPost,
   shortPubkey,
@@ -128,10 +130,11 @@ describe("shortPubkey", () => {
 });
 
 describe("formatDateTime", () => {
-  it("UNIX 秒を日本時間の表記に整える", () => {
-    // 2026-12-24T01:30:00Z = 日本時間 2026年12月24日 10:30
+  it("UNIX 秒を日本時間の日付表記に整える（時刻は出さない）", () => {
+    // 2026-12-24T01:30:00Z = 日本時間 2026年12月24日 10:30。
+    // 投稿日は目立たせないため日付だけにし、時刻は出さない（スライス50）。
     const ts = Math.floor(Date.UTC(2026, 11, 24, 1, 30) / 1000);
-    expect(formatDateTime(ts)).toBe("2026年12月24日 10:30");
+    expect(formatDateTime(ts)).toBe("2026年12月24日");
   });
 });
 
@@ -169,7 +172,8 @@ describe("parsePhotoPost", () => {
     expect(post?.caption).toBe("");
   });
 
-  it("imeta の taken から写真ごとの撮影日を取り、メタ行用のまとめを作る", () => {
+  it("imeta の taken から写真ごとの撮影年を取り、メタ行用のまとめを作る", () => {
+    // 既存の完全な日付（YYYY-MM-DD）も年だけに直して扱う（スライス50）。
     const post = parsePhotoPost(
       event({
         tags: [
@@ -185,24 +189,35 @@ describe("parsePhotoPost", () => {
       "https://example.com/b.jpg",
       "https://example.com/c.jpg",
     ]);
-    expect(post?.takenDates).toEqual(["1995-05-01", "1998-10-31", null]);
-    expect(post?.takenLabel).toBe("撮影 1995年5月1日、1998年10月31日");
+    expect(post?.takenDates).toEqual(["1995", "1998", null]);
+    expect(post?.takenLabel).toBe("撮影 1995年、1998年");
   });
 
-  it("同じ撮影日はまとめで1回だけ出す", () => {
+  it("年だけ（YYYY）の taken もそのまま撮影年にする", () => {
+    const post = parsePhotoPost(
+      event({
+        tags: [["imeta", "url https://example.com/a.jpg", "taken 1993"]],
+        content: "",
+      }),
+    );
+    expect(post?.takenDates).toEqual(["1993"]);
+    expect(post?.takenLabel).toBe("撮影 1993年");
+  });
+
+  it("同じ撮影年はまとめで1回だけ出す", () => {
     const post = parsePhotoPost(
       event({
         tags: [
           ["imeta", "url https://example.com/a.jpg", "taken 1995-05-01"],
-          ["imeta", "url https://example.com/b.jpg", "taken 1995-05-01"],
+          ["imeta", "url https://example.com/b.jpg", "taken 1995"],
         ],
         content: "",
       }),
     );
-    expect(post?.takenLabel).toBe("撮影 1995年5月1日");
+    expect(post?.takenLabel).toBe("撮影 1995年");
   });
 
-  it("不正な taken は日付なしとして扱う", () => {
+  it("不正な taken は年なしとして扱う", () => {
     const post = parsePhotoPost(
       event({
         tags: [["imeta", "url https://example.com/a.jpg", "taken 2023-02-29"]],
@@ -213,10 +228,81 @@ describe("parsePhotoPost", () => {
     expect(post?.takenLabel).toBeNull();
   });
 
-  it("imeta が無く本文 URL から取る場合は撮影日なし", () => {
+  it("imeta が無く本文 URL から取る場合は撮影年なし", () => {
     const post = parsePhotoPost(event({ content: "https://example.com/only.jpg" }));
     expect(post?.takenDates).toEqual([null]);
     expect(post?.takenLabel).toBeNull();
+  });
+});
+
+describe("生成物の投稿（スライス50）", () => {
+  it("印 [\"generated\", \"ai\"] で生成物と判定する", () => {
+    expect(isGeneratedPost(event({ tags: [["generated", "ai"]] }))).toBe(true);
+    expect(isGeneratedPost(event({ tags: [] }))).toBe(false);
+    expect(isGeneratedPost(event({ tags: [["generated", "other"]] }))).toBe(false);
+  });
+
+  it("生成物の画像は generated=true で取り、撮影年は付けない", () => {
+    const post = parsePhotoPost(
+      event({
+        tags: [
+          ["generated", "ai"],
+          ["imeta", "url https://example.com/gen.jpg", "m image/jpeg", "taken 2020"],
+        ],
+        content: "生成した姿\nhttps://example.com/gen.jpg",
+      }),
+    );
+    expect(post?.generated).toBe(true);
+    expect(post?.imageUrls).toEqual(["https://example.com/gen.jpg"]);
+    expect(post?.takenDates).toEqual([null]);
+    expect(post?.takenLabel).toBeNull();
+    expect(post?.caption).toBe("生成した姿");
+  });
+
+  it("生成物の動画は media が動画になり、duration と本文からの URL 除去が効く", () => {
+    const post = parsePhotoPost(
+      event({
+        tags: [
+          ["generated", "ai"],
+          ["imeta", "url https://example.com/movie.mp4", "m video/mp4", "duration 12"],
+        ],
+        content: "動く姿\nhttps://example.com/movie.mp4",
+      }),
+    );
+    expect(post?.generated).toBe(true);
+    expect(post?.media).toEqual([
+      {
+        url: "https://example.com/movie.mp4",
+        mime: "video/mp4",
+        isVideo: true,
+        durationSec: 12,
+      },
+    ]);
+    expect(post?.caption).toBe("動く姿");
+  });
+
+  it("MIME が無くても拡張子で動画と判定する", () => {
+    const post = parsePhotoPost(
+      event({
+        tags: [["generated", "ai"], ["imeta", "url https://example.com/movie.webm"]],
+        content: "",
+      }),
+    );
+    expect(post?.media[0]?.isVideo).toBe(true);
+    expect(post?.media[0]?.durationSec).toBeNull();
+  });
+
+  it("写真の投稿は generated=false", () => {
+    const post = parsePhotoPost(event({ content: "https://example.com/a.jpg" }));
+    expect(post?.generated).toBe(false);
+  });
+});
+
+describe("formatDurationSec", () => {
+  it("秒を「分:秒」に整える", () => {
+    expect(formatDurationSec(12)).toBe("0:12");
+    expect(formatDurationSec(75)).toBe("1:15");
+    expect(formatDurationSec(600)).toBe("10:00");
   });
 });
 

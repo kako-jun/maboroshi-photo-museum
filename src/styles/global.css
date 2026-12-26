@@ -380,6 +380,66 @@ body.shell-body > nav {
   color: var(--sub);
   margin: 4px 10px 10px;
 }
+/* メタ行の主役は撮影年（kako、2026-12-26）。投稿日はどうでもいいので
+   補助色のまま後ろに置き、撮影年だけ本文色で浮かせる。 */
+.feed-taken {
+  color: var(--paper);
+}
+/* カード内のメディアの受け皿（バッジ・チップを重ねるための相対配置）。
+   連続するメディアの区切りは従来の img + img と同じ白線で揃える。 */
+.feed-media {
+  position: relative;
+}
+.feed-media + .feed-media {
+  border-top: 3px solid rgba(255, 255, 255, 0.85);
+}
+.feed-card video {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  display: block;
+  background: #000;
+}
+/* 生成物の印（スライス50）: 金のピルをメディアの左上に重ねる。
+   写真（本物の記録）と生成物（出力）を一目で区別するための必須の印。 */
+.feed-badge-generated {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  background: var(--gold);
+  color: var(--gold-ink);
+  font-weight: 700;
+  font-size: 12px;
+  line-height: 1;
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+/* 動画の時間チップ。再生操作（video のコントロールは下部に出る）と
+   重ならないよう右上に置く。 */
+.feed-video-chip {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: rgba(5, 8, 28, 0.88);
+  color: #fff;
+  font-weight: 700;
+  font-size: 12px;
+  line-height: 1;
+  padding: 5px 8px;
+  border-radius: 6px;
+  pointer-events: none;
+}
+/* 場所ページの区画見出しの下に置く説明文（スライス50）。
+   入力（写真）と出力（生成物）の区別を言葉でも伝える。 */
+.place-section-note {
+  margin: 0 16px 10px;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.6;
+}
 
 /* 探すページ（SearchPage 島）。状態表示と投稿カードは .feed-* を共用する。 */
 .search-form {
@@ -668,6 +728,34 @@ a.card {
   font-size: 15px;
   margin: 16px 0 6px;
 }
+/* 投稿するものの2択（写真／生成（AI）、スライス50）。副ボタンと同じ
+   窓の体裁で横並びにし、選択中は金にする。追加の操作はこの1タップ
+   だけで、投稿の簡単さを維持する。 */
+.post-kind {
+  display: flex;
+  gap: 10px;
+}
+.post-kind-btn {
+  flex: 1;
+  font-family: var(--font);
+  font-weight: 700;
+  font-size: 15px;
+  color: #fff;
+  background: linear-gradient(180deg, var(--win2), var(--win));
+  border: 3px solid #fff;
+  border-radius: 10px;
+  box-shadow: 0 0 0 3px #05081c;
+  padding: 10px 0;
+  cursor: pointer;
+}
+.post-kind-btn.is-on {
+  background: linear-gradient(180deg, #ffe37a, var(--gold));
+  color: var(--gold-ink);
+}
+.post-kind-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .post-card > .post-label:first-of-type {
   margin-top: 0;
 }
@@ -704,6 +792,13 @@ a.card {
   aspect-ratio: 4 / 3;
   object-fit: cover;
   display: block;
+}
+.post-preview video {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  display: block;
+  background: #000;
 }
 .post-preview-placeholder {
   width: 100%;

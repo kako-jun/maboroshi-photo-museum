@@ -23,9 +23,16 @@ function post(
     pubkey,
     authorLabel: authorLabel ?? `${pubkey.slice(0, 8)}…${pubkey.slice(-4)}`,
     createdAt,
-    dateLabel: "2026年12月24日 10:30",
+    dateLabel: "2026年12月24日",
     caption: "",
     imageUrls: Array.from({ length: imageCount }, (_, i) => `https://example.com/${id}-${i}.jpg`),
+    media: Array.from({ length: imageCount }, (_, i) => ({
+      url: `https://example.com/${id}-${i}.jpg`,
+      mime: "image/jpeg",
+      isVideo: false,
+      durationSec: null,
+    })),
+    generated: false,
     takenDates: Array.from({ length: imageCount }, () => null),
     takenLabel: null,
   };
@@ -67,8 +74,8 @@ describe("summarizePlaceGathering", () => {
 describe("summarizeAllGathering", () => {
   it("同じ人が複数場所に寄せても協力者は1人として数える", () => {
     const map = new Map<string, PlacePosts>([
-      ["daiei-kanazawa", { posts: [post("p1", ALICE, 100, 2)] }],
-      ["saigawa-pool", { posts: [post("p2", ALICE, 200, 1), post("p3", BOB, 300, 1)] }],
+      ["daiei-kanazawa", { posts: [post("p1", ALICE, 100, 2)], generatedPosts: [] }],
+      ["saigawa-pool", { posts: [post("p2", ALICE, 200, 1), post("p3", BOB, 300, 1)], generatedPosts: [] }],
     ]);
     const totals = summarizeAllGathering(map);
     expect(totals.contributorCount).toBe(2);
@@ -96,6 +103,7 @@ describe("contributorBadges", () => {
             post("p2", BOB, 300, 1, "ぼぶ"),
             post("p3", ALICE, 200, 1, "ありす"),
           ],
+          generatedPosts: [],
         },
       ],
     ]);
@@ -113,7 +121,7 @@ describe("contributorBadges", () => {
     const posts = ["c", "d", "e", "f", "0"].map((ch, i) =>
       post(`p${i}`, ch.repeat(64), 100 + i, 1, `著者${i}`),
     );
-    const map = new Map<string, PlacePosts>([["daiei-kanazawa", { posts, }]]);
+    const map = new Map<string, PlacePosts>([["daiei-kanazawa", { posts, generatedPosts: [] }]]);
     expect(contributorBadges(map)).toHaveLength(4);
   });
 
@@ -125,11 +133,12 @@ describe("contributorBadges", () => {
 describe("buildActivityLog", () => {
   it("全場所の投稿を新しい順に並べ、場所名と写真枚数を付ける", () => {
     const map = new Map<string, PlacePosts>([
-      ["daiei-kanazawa", { posts: [post("p1", ALICE, 100, 2, "ありす")] }],
+      ["daiei-kanazawa", { posts: [post("p1", ALICE, 100, 2, "ありす")], generatedPosts: [] }],
       [
         "saigawa-pool",
         {
           posts: [post("p2", BOB, 300, 1, "ぼぶ"), post("p3", ALICE, 200, 3, "ありす")],
+          generatedPosts: [],
         },
       ],
     ]);
@@ -141,7 +150,7 @@ describe("buildActivityLog", () => {
 
   it("既定で最大5件に切る", () => {
     const posts = Array.from({ length: 7 }, (_, i) => post(`p${i}`, ALICE, 100 + i));
-    const map = new Map<string, PlacePosts>([["daiei-kanazawa", { posts, }]]);
+    const map = new Map<string, PlacePosts>([["daiei-kanazawa", { posts, generatedPosts: [] }]]);
     const log = buildActivityLog(map, PLACES);
     expect(log).toHaveLength(5);
     expect(log[0]?.postId).toBe("p6");
@@ -149,7 +158,7 @@ describe("buildActivityLog", () => {
 
   it("場所定義に無い場所IDの投稿はログに出さない", () => {
     const map = new Map<string, PlacePosts>([
-      ["unknown-place", { posts: [post("p1", ALICE, 100)] }],
+      ["unknown-place", { posts: [post("p1", ALICE, 100)], generatedPosts: [] }],
     ]);
     expect(buildActivityLog(map, PLACES)).toEqual([]);
   });

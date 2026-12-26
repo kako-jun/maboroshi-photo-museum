@@ -1,7 +1,8 @@
 // 投稿ページの投稿フォーム（React 島）。
 //
-// 流れ: 鍵の用意（未鍵の初回だけ）→ 場所を選ぶ → 写真を選ぶ（複数可）→
-// 一言（任意）→ 投稿する。投稿は「場所＋写真（＋任意の日付）」だけで、
+// 流れ: 鍵の用意（未鍵の初回だけ）→ 場所を選ぶ → 投稿するもの
+// （写真／生成（AI））を選ぶ → ファイルを選ぶ（複数可）→
+// 一言（任意）→ 投稿する。投稿は「場所＋写真（＋任意の撮影年）」だけで、
 // 写真ごとに属性（写っている面など）を選ばせない（投稿する人の負担に
 // しない。面の仕様は 2026-12-24 に全廃）。投稿は「前処理フック（post/preprocess.ts）→ nostr.build へ
 // アップロード → イベント構築（nostr/events.ts の純粋関数）→ 署名（nostr/keys.ts）→
@@ -22,11 +23,20 @@
 // 検出が終わっていない写真がある間は投稿できない（検出結果を見る前に
 // マスク無しで公開してしまう事故を防ぐため。ボタン無効化と送信ガードの両方）。
 //
-// 写真の日付（スライス15）: 写真ごとに撮影日（任意・時刻なし）を付けられる。
+// 写真の撮影年（スライス15→50）: 写真ごとに撮影年（任意）を付けられる。
 // 選択直後に原本から EXIF を読み（post/exif.ts。再エンコード後は消えるため
-// 選択時点が唯一の機会）、日付があれば初期値として採用する。利用者は
-// 日付欄で変更・削除でき、空のまま投稿してもよい。採用した日付は
-// imeta の taken（YYYY-MM-DD）として写真ごとに保存される。
+// 選択時点が唯一の機会）、日付があれば年だけを取り出して初期値として
+// 採用する。利用者は年欄で変更・削除でき、空のまま投稿してもよい。
+// 採用した年は imeta の taken（"YYYY"、年だけ）として写真ごとに保存
+// される（kako、2026-12-26: 撮影日は曖昧でよく年だけでいい。月日を
+// 補って保存すると記録として嘘になるため年だけを正本にする）。
+//
+// 生成物（AI）の投稿（スライス50、ステージ1）: 「投稿するもの」で
+// 写真／生成（AI）を選ぶ（追加の操作はこの1タップだけ）。生成は
+// 画像・動画を受け付け、写真向けの前処理（退色復活・顔マスク・EXIF の
+// 年・場所のピン）は一切適用しない。イベントには ["generated","ai"]
+// の印が付き（nostr/generated.ts）、場所ページでは写真と分けて
+// 「生成された姿」の区画に出る。生成物に撮影年は付けない。
 //
 // 場所のピン（スライス16）: 座標は場所に付く（1場所1ピン。写真には付けない）。
 // 選択した場所にピンがまだ無い場合に限り、ピン設定の欄を出す: 写真の
@@ -47,7 +57,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { notifyContentChanged, usePanelContentRefresh } from "../browse/content-changed.ts";
-import { formatTakenDate, shortPubkey } from "../browse/parse.ts";
+import { formatTakenYear, shortPubkey } from "../browse/parse.ts";
 import { loadDerivedPlaceLocations } from "../browse/place-location.ts";
 import {
   invalidateMergedPlacesShared,
@@ -58,7 +68,7 @@ import { PLACES, findPlace, type Place, type PlaceLocation } from "../data/place
 import { formatPlaceLocationValue } from "../nostr/place-location.ts";
 import { publishEvent } from "../nostr/client.ts";
 import { buildPhotoPostTemplate, type PostImage } from "../nostr/events.ts";
-import { isValidPhotoDate } from "../nostr/photo-date.ts";
+import { isValidPhotoYear, photoYearFromTaken } from "../nostr/photo-date.ts";
 import {
   getPublicKeyHex,
   hasStoredKey,
@@ -70,6 +80,7 @@ import type { FaceRect } from "../revive/face-mask.ts";
 import { clipRectToImage } from "../revive/face-mask.ts";
 import { probeImageFile } from "./apply-face-mask.ts";
 import { readPhotoExif } from "./exif.ts";
+import { readVideoDurationSec } from "./video-duration.ts";
 import AddPlaceForm from "./AddPlaceForm.tsx";
 import { KeySetup, NsecBackup, useKeyChanged, useNip07Available } from "./KeySetup.tsx";
 import PlacePinPicker from "./PlacePinPicker.tsx";
@@ -103,14 +114,27 @@ interface SelectedPhoto {
   maskSize: { width: number; height: number } | null;
   /** 顔検出の進み具合。unavailable は FaceDetector が使えない環境。 */
   detectState: "running" | "done" | "unavailable" | "failed";
-  /** EXIF から読めた撮影日（"YYYY-MM-DD"）。読めなかった・読み取り前は null。 */
+  /** EXIF から読めた撮影年（"YYYY"、年だけ）。読めなかった・読み取り前は null。 */
   exifDate: string | null;
   /** EXIF から読めた GPS 座標。場所のピンの候補提示にだけ使う（写真には付けない）。 */
   exifGps: { lat: number; lng: number } | null;
-  /** 投稿に付ける撮影日（"YYYY-MM-DD"）。空文字は付けない（任意項目）。 */
+  /** 投稿に付ける撮影年（"YYYY"、年だけ）。空文字は付けない（任意項目）。 */
   takenDate: string;
-  /** 利用者が日付欄を手で変えたか。EXIF の到着で上書きしないための印。 */
+  /** 利用者が年欄を手で変えたか。EXIF の到着で上書きしないための印。 */
   dateEdited: boolean;
+}
+
+/** 投稿するものの種別。写真（本物の記録）か、生成物（AI）か。 */
+type PostKind = "photo" | "generated";
+
+/** 生成物の選択中メディア1点。写真向けの前処理は一切かけない。 */
+interface SelectedMedia {
+  file: File;
+  previewUrl: string;
+  /** 動画かどうか（file.type の video/ で判定）。 */
+  isVideo: boolean;
+  /** 動画の長さ（秒）。読み取り中・読めなかった場合は null。 */
+  durationSec: number | null;
 }
 
 type Phase =
@@ -202,7 +226,13 @@ export default function PostComposer() {
   });
   const [showAddPlace, setShowAddPlace] = useState(false);
   const [placeId, setPlaceId] = useState<string>(initialPlaceId);
+  // 投稿するもの（写真／生成（AI））。既定は写真。生成に切り替えても
+  // 写真側の選択・入力は保持し、切り戻せばそのまま続けられる。
+  const [postKind, setPostKind] = useState<PostKind>("photo");
   const [photos, setPhotos] = useState<SelectedPhoto[]>([]);
+  const [genMedia, setGenMedia] = useState<SelectedMedia[]>([]);
+  const genMediaRef = useRef<SelectedMedia[]>([]);
+  genMediaRef.current = genMedia;
   const [caption, setCaption] = useState("");
   const [phase, setPhase] = useState<Phase>({ status: "idle" });
   const photosRef = useRef<SelectedPhoto[]>([]);
@@ -237,7 +267,9 @@ export default function PostComposer() {
   const detecting = photos.some((p) => p.detectState === "running");
   // ピン設定の欄を出すのは「定義に座標が無く、導出されたピンも無い」場所だけ。
   // 導出の取得が終わるまでは出さない（既にあるピンを二重に設定させない）。
+  // ピンは写真の投稿で採用するものなので、生成物の投稿では出さない。
   const showPinSection =
+    postKind === "photo" &&
     place !== undefined &&
     place.location === undefined &&
     derivedPins !== null &&
@@ -319,6 +351,9 @@ export default function PostComposer() {
       for (const photo of photosRef.current) {
         URL.revokeObjectURL(photo.previewUrl);
         if (photo.revivedUrl !== null) URL.revokeObjectURL(photo.revivedUrl);
+      }
+      for (const media of genMediaRef.current) {
+        URL.revokeObjectURL(media.previewUrl);
       }
     };
   }, []);
@@ -469,22 +504,25 @@ export default function PostComposer() {
     setPhotos((prev) => [...prev, ...added]);
     setPhase({ status: "idle" });
     // EXIF は再エンコード（退色復活・顔マスク）で消えるため、原本から
-    // 選択直後に読む。撮影日があれば初期値として採用する（利用者が先に
-    // 手入力していたら上書きしない）。GPS は場所のピンの候補提示にだけ
-    // 使う（写真には付けない）。日付・GPS とも任意の材料なので、読み取りの
-    // 成否で投稿は止めない（顔検出のような送信ガードは付けない）。
+    // 選択直後に読む。日付があれば年だけを取り出して初期値として採用
+    // する（利用者が先に手入力していたら上書きしない）。GPS は場所の
+    // ピンの候補提示にだけ使う（写真には付けない）。日付・GPS とも
+    // 任意の材料なので、読み取りの成否で投稿は止めない（顔検出のような
+    // 送信ガードは付けない）。
     for (const target of added) {
       readPhotoExif(target.file)
         .then((exif) => {
           if (!mountedRef.current) return;
-          if (exif.takenDate === null && exif.gps === null) return;
+          const exifYear =
+            exif.takenDate !== null ? photoYearFromTaken(exif.takenDate) : null;
+          if (exifYear === null && exif.gps === null) return;
           setPhotos((prev) =>
             prev.map((p) => {
               if (p.previewUrl !== target.previewUrl) return p;
               const next: SelectedPhoto = { ...p, exifGps: exif.gps ?? p.exifGps };
-              if (exif.takenDate !== null) {
-                next.exifDate = exif.takenDate;
-                next.takenDate = p.dateEdited ? p.takenDate : exif.takenDate;
+              if (exifYear !== null) {
+                next.exifDate = exifYear;
+                next.takenDate = p.dateEdited ? p.takenDate : exifYear;
               }
               return next;
             }),
@@ -496,17 +534,57 @@ export default function PostComposer() {
     }
   }
 
+  /** 生成物のファイル選択。前処理は一切かけず、動画は長さだけ読み取る。 */
+  function handleGenFilesSelected(list: FileList | null) {
+    if (list === null) return;
+    const added: SelectedMedia[] = [...list].map((file) => ({
+      file,
+      previewUrl: URL.createObjectURL(file),
+      isVideo: file.type.startsWith("video/"),
+      durationSec: null,
+    }));
+    if (added.length === 0) return;
+    setGenMedia((prev) => [...prev, ...added]);
+    setPhase({ status: "idle" });
+    // 動画の長さは時間チップ（imeta の duration）の材料。読めなくても
+    // 投稿は止めない（任意の材料）。
+    for (const target of added) {
+      if (!target.isVideo) continue;
+      readVideoDurationSec(target.file)
+        .then((durationSec) => {
+          if (!mountedRef.current || durationSec === null) return;
+          setGenMedia((prev) =>
+            prev.map((m) =>
+              m.previewUrl === target.previewUrl ? { ...m, durationSec } : m,
+            ),
+          );
+        })
+        .catch(() => {
+          // 長さは任意の材料。失敗しても何もしない。
+        });
+    }
+  }
+
+  function handleRemoveGenMedia(index: number) {
+    setGenMedia((prev) => {
+      const target = prev[index];
+      if (target !== undefined) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((_, i) => i !== index);
+    });
+  }
+
+  /** 投稿するものの切り替え。フェーズだけ戻し、両側の入力は保持する。 */
+  function handleKindChange(next: PostKind) {
+    setPostKind(next);
+    setPhase({ status: "idle" });
+  }
+
   function handleDateChange(index: number, value: string) {
+    // 年欄はテキスト入力（4桁）。入力途中の値もそのまま保持し、送信時に
+    // 検証を通った年だけを載せる（不正な年は保存しない。events.ts でも
+    // 同じ検証がかかる）。
     setPhotos((prev) =>
-      prev.map((p, i) =>
-        i === index
-          ? {
-              ...p,
-              takenDate: value === "" || isValidPhotoDate(value) ? value : p.takenDate,
-              dateEdited: true,
-            }
-          : p,
-      ),
+      prev.map((p, i) => (i === index ? { ...p, takenDate: value, dateEdited: true } : p)),
     );
   }
 
@@ -605,7 +683,58 @@ export default function PostComposer() {
     );
   }
 
+  /** 生成物の送信。前処理は一切かけず、そのままアップロードして印付きで公開する。 */
+  async function handleSubmitGenerated() {
+    if (place === undefined || genMedia.length === 0 || working || submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      const images: PostImage[] = [];
+      for (let i = 0; i < genMedia.length; i++) {
+        const media = genMedia[i] as SelectedMedia;
+        setPhase({
+          status: "working",
+          label: `画像・動画を送っています（${i + 1}／${genMedia.length}点）…`,
+        });
+        // 動画の長さは選択直後に読み取るが、送信までに間に合っていない
+        // 場合はここで読み直す（読めなければ無しで送る）。
+        let durationSec = media.durationSec;
+        if (media.isVideo && durationSec === null) {
+          durationSec = await readVideoDurationSec(media.file).catch(() => null);
+        }
+        const uploaded = await uploadImage(media.file);
+        images.push({
+          url: uploaded.url,
+          mime: uploaded.mime === "" ? media.file.type || undefined : uploaded.mime,
+          durationSec: durationSec ?? undefined,
+        });
+      }
+      setPhase({ status: "working", label: "投稿を公開しています…" });
+      const template = buildPhotoPostTemplate({
+        placeId: place.id,
+        caption,
+        images,
+        generated: true,
+      });
+      const signed = await signTemplate(template);
+      await publishEvent(signed);
+      notifyContentChanged();
+      setPhase({ status: "done" });
+    } catch (error) {
+      setPhase({
+        status: "error",
+        message:
+          error instanceof Error ? error.message : "投稿に失敗しました。もう一度お試しください。",
+      });
+    } finally {
+      submittingRef.current = false;
+    }
+  }
+
   async function handleSubmit() {
+    if (postKind === "generated") {
+      await handleSubmitGenerated();
+      return;
+    }
     if (place === undefined || photos.length === 0 || working || submittingRef.current) return;
     // 顔検出が終わっていない写真がある間は送信しない（ボタンの無効化と
     // 同じ条件のガード。検出結果を見ずにマスク無しで公開させない）。
@@ -634,8 +763,8 @@ export default function PostComposer() {
         images.push({
           url: uploaded.url,
           mime: uploaded.mime === "" ? undefined : uploaded.mime,
-          // 撮影日は任意項目。検証を通った日付だけを載せる（不正値は保存しない）。
-          date: isValidPhotoDate(photo.takenDate) ? photo.takenDate : undefined,
+          // 撮影年は任意項目。検証を通った年だけを載せる（不正値は保存しない）。
+          date: isValidPhotoYear(photo.takenDate) ? photo.takenDate : undefined,
         });
       }
       setPhase({ status: "working", label: "投稿を公開しています…" });
@@ -680,7 +809,11 @@ export default function PostComposer() {
       URL.revokeObjectURL(photo.previewUrl);
       if (photo.revivedUrl !== null) URL.revokeObjectURL(photo.revivedUrl);
     }
+    for (const media of genMedia) {
+      URL.revokeObjectURL(media.previewUrl);
+    }
     setPhotos([]);
+    setGenMedia([]);
     setCaption("");
     setPlacePin(null);
     setPhase({ status: "idle" });
@@ -700,7 +833,9 @@ export default function PostComposer() {
       <div className="post-card">
         <p className="post-done-title">投稿しました。</p>
         <p className="post-note">
-          写真は Nostr に公開されました。反映には少し時間がかかることがあります。
+          {postKind === "generated"
+            ? "画像・動画は Nostr に公開されました。反映には少し時間がかかることがあります。"
+            : "写真は Nostr に公開されました。反映には少し時間がかかることがあります。"}
         </p>
         <p>
           <a className="post-place-link" href={placePageHref(place)}>
@@ -750,6 +885,74 @@ export default function PostComposer() {
         />
       )}
 
+      <span className="post-label">投稿するもの</span>
+      <div className="post-kind" role="group" aria-label="投稿するもの">
+        <button
+          type="button"
+          className={`post-kind-btn${postKind === "photo" ? " is-on" : ""}`}
+          aria-pressed={postKind === "photo"}
+          onClick={() => handleKindChange("photo")}
+          disabled={working}
+        >
+          写真
+        </button>
+        <button
+          type="button"
+          className={`post-kind-btn${postKind === "generated" ? " is-on" : ""}`}
+          aria-pressed={postKind === "generated"}
+          onClick={() => handleKindChange("generated")}
+          disabled={working}
+        >
+          生成（AI）
+        </button>
+      </div>
+
+      {postKind === "generated" ? (
+        <>
+          <span className="post-label">画像・動画</span>
+          <label className="post-file-button">
+            画像・動画を選ぶ
+            <input
+              type="file"
+              accept="image/*,video/*"
+              multiple
+              className="post-file-input"
+              aria-label="画像・動画を選ぶ"
+              onChange={(e) => {
+                handleGenFilesSelected(e.target.files);
+                e.target.value = "";
+              }}
+              disabled={working}
+            />
+          </label>
+          <p className="post-note">
+            AIで生成した画像・動画は、場所のページで写真とは分け、「AI生成」の印を付けて並びます。
+          </p>
+          {genMedia.length > 0 && (
+            <div className="post-photos">
+              {genMedia.map((media, index) => (
+                <figure className="post-preview" key={media.previewUrl}>
+                  {media.isVideo ? (
+                    <video src={media.previewUrl} controls preload="metadata" playsInline />
+                  ) : (
+                    <img src={media.previewUrl} alt={`選択した生成物 ${index + 1}`} />
+                  )}
+                  <button
+                    type="button"
+                    className="post-preview-remove"
+                    aria-label={`生成物 ${index + 1} を取り消す`}
+                    onClick={() => handleRemoveGenMedia(index)}
+                    disabled={working}
+                  >
+                    ×
+                  </button>
+                </figure>
+              ))}
+            </div>
+          )}
+        </>
+      ) : (
+      <>
       <span className="post-label">写真</span>
       <label className="post-file-button">
         写真を選ぶ
@@ -777,7 +980,7 @@ export default function PostComposer() {
             検出された顔は最初からマスクされ、同意のある顔などは枠ごとに外せます。
           </p>
           <p className="post-note">
-            撮影日は写真ごとに付けられます（任意）。写真の EXIF に日付があれば取り込みますが、時刻は記録しません。
+            撮影年は写真ごとに付けられます（任意・年だけ）。写真の EXIF に日付があれば年を取り込みます。
           </p>
           <div className="post-photos">
             {photos.map((photo, index) => (
@@ -828,16 +1031,20 @@ export default function PostComposer() {
                 </label>
                 <div className="post-date">
                   <label className="post-label" htmlFor={`post-date-${index}`}>
-                    撮影日（任意）
+                    撮影年（任意）
                   </label>
                   <input
                     id={`post-date-${index}`}
-                    type="date"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={4}
+                    placeholder="例: 1995"
                     className="post-date-input"
                     value={photo.takenDate}
                     onChange={(e) => handleDateChange(index, e.target.value)}
                     disabled={working}
-                    aria-label={`写真 ${index + 1} の撮影日`}
+                    aria-label={`写真 ${index + 1} の撮影年`}
                   />
                   {photo.exifDate !== null && photo.takenDate !== photo.exifDate && (
                     <button
@@ -846,11 +1053,11 @@ export default function PostComposer() {
                       onClick={() => handleUseExifDate(index)}
                       disabled={working}
                     >
-                      EXIF の日付（{formatTakenDate(photo.exifDate)}）を使う
+                      EXIF の年（{formatTakenYear(photo.exifDate)}）を使う
                     </button>
                   )}
                   {photo.exifDate !== null && photo.takenDate === photo.exifDate && (
-                    <p className="post-note">EXIF の日付を使っています。</p>
+                    <p className="post-note">EXIF の年を使っています。</p>
                   )}
                 </div>
                 <div className="post-mask">
@@ -932,6 +1139,8 @@ export default function PostComposer() {
           </div>
         </>
       )}
+      </>
+      )}
 
       {showPinSection && place !== undefined && (
         <div className="post-pin">
@@ -998,13 +1207,21 @@ export default function PostComposer() {
 
       {phase.status === "working" && <p className="post-note">{phase.label}</p>}
       {phase.status === "error" && <p className="post-error">{phase.message}</p>}
-      {detecting && <p className="post-note">顔の検出が終わるまで投稿できません。</p>}
+      {postKind === "photo" && detecting && (
+        <p className="post-note">顔の検出が終わるまで投稿できません。</p>
+      )}
 
       <button
         type="button"
         className="post-submit"
         onClick={handleSubmit}
-        disabled={working || detecting || photos.length === 0 || place === undefined}
+        disabled={
+          working ||
+          place === undefined ||
+          (postKind === "photo"
+            ? detecting || photos.length === 0
+            : genMedia.length === 0)
+        }
       >
         投稿する
       </button>

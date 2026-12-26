@@ -20,9 +20,18 @@ const POST: PhotoPost = {
   pubkey: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   authorLabel: "01234567…cdef",
   createdAt: 1766625000,
-  dateLabel: "2026年12月24日 10:30",
+  dateLabel: "2026年12月24日",
   caption: "閉店した駅前食堂",
   imageUrls: ["https://example.com/shop.jpg"],
+  media: [
+    {
+      url: "https://example.com/shop.jpg",
+      mime: "image/jpeg",
+      isVideo: false,
+      durationSec: null,
+    },
+  ],
+  generated: false,
   takenDates: [null],
   takenLabel: null,
 };
@@ -111,14 +120,14 @@ describe("PhotoFeed", () => {
     expect(img).toHaveAttribute("src", "https://example.com/shop.jpg");
     expect(screen.getByText("閉店した駅前食堂")).toBeInTheDocument();
     expect(screen.getByText(/01234567…cdef/)).toBeInTheDocument();
-    expect(screen.getByText(/2026年12月24日 10:30/)).toBeInTheDocument();
+    expect(screen.getByText(/2026年12月24日/)).toBeInTheDocument();
   });
 
-  it("撮影日がある投稿はメタ行に撮影日も出す", async () => {
+  it("撮影年がある投稿はメタ行に撮影年を主役として出す", async () => {
     loadFeedPostsMock.mockResolvedValue([
-      { ...POST, takenDates: ["1995-05-01"], takenLabel: "撮影 1995年5月1日" },
+      { ...POST, takenDates: ["1995"], takenLabel: "撮影 1995年" },
     ]);
     render(<PhotoFeed />);
-    expect(await screen.findByText(/撮影 1995年5月1日/)).toBeInTheDocument();
+    expect(await screen.findByText(/撮影 1995年/)).toBeInTheDocument();
   });
 });

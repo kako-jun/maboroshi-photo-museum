@@ -1,6 +1,7 @@
 // イベントテンプレート構築の純粋関数。署名・送信はしない（keys / client の責務）。
 
-import { isValidPhotoDate } from "./photo-date.ts";
+import { GENERATED_KIND_AI, GENERATED_TAG } from "./generated.ts";
+import { isValidPhotoYear } from "./photo-date.ts";
 import { PLACE_EDIT_TAG, PLACE_ERA_TAG, PLACE_NAME_TAG } from "./place-definition.ts";
 import { formatPlaceLocationValue, isValidPlaceLocation } from "./place-location.ts";
 import { buildAutoTags } from "./tags.ts";
@@ -49,17 +50,23 @@ export function buildProfileTemplate(input: {
   };
 }
 
-/** 投稿する写真1枚ぶんの情報。imeta（NIP-92）の材料になる。 */
+/** 投稿するメディア1点ぶんの情報。imeta（NIP-92）の材料になる。 */
 export interface PostImage {
   url: string;
-  /** MIME タイプ（例: "image/jpeg"）。分かれば imeta の m に載せる。 */
+  /** MIME タイプ（例: "image/jpeg" / "video/mp4"）。分かれば imeta の m に載せる。 */
   mime?: string;
   /**
-   * 撮影日（"YYYY-MM-DD"、時刻なし）。写真ごとに付く任意項目で、
-   * 正本形式で実在する日付のときだけ imeta の taken に載せる
-   * （不正な日付は保存しない。検証は photo-date.ts の isValidPhotoDate）。
+   * 撮影年（"YYYY"、年だけ）。写真ごとに付く任意項目で、正本形式の
+   * 年のときだけ imeta の taken に載せる（不正な年は保存しない。
+   * 検証は photo-date.ts の isValidPhotoYear）。生成物には付けない
+   * （generated の投稿では、渡されても載せない）。
    */
   date?: string;
+  /**
+   * 動画の長さ（秒）。動画のときだけ意味を持ち、正の有限数のときだけ
+   * imeta の duration に整数秒で載せる（場所ページの時間チップ用）。
+   */
+  durationSec?: number;
 }
 
 /**
@@ -68,20 +75,29 @@ export interface PostImage {
  * タグの並び:
  *   1. 自動付与タグ（buildAutoTags: t / client）
  *   2. ["place", "<場所ID>"]（必須。ひも付け規約の正本は docs/architecture.md）
- *   3. ["place-location", "<緯度>,<経度>"]（場所のピンを採用した場合だけ）
- *   4. 写真ごとの imeta（NIP-92）: ["imeta", "url <URL>", "m <MIME>"?, "taken <撮影日>"?]
- *      taken は撮影日（YYYY-MM-DD、時刻なし）がある写真だけに付く。
+ *   3. ["generated", "ai"]（生成物の投稿だけ。スライス50。下記参照）
+ *   4. ["place-location", "<緯度>,<経度>"]（場所のピンを採用した場合だけ）
+ *   5. メディアごとの imeta（NIP-92）: ["imeta", "url <URL>", "m <MIME>"?,
+ *      "taken <撮影年>"?, "duration <秒>"?]
+ *      taken は撮影年（YYYY、年だけ）がある写真だけに付く。
+ *      duration は動画の長さ（整数秒）が分かる場合だけに付く。
  *
- * 投稿は「場所＋写真（＋任意の日付）」だけ。写真ごとに属性（写っている面
- * など）を選ばせるタグは付けない（投稿する人の負担にしない。面の仕様は
+ * 投稿は「場所＋写真（＋任意の撮影年）」だけ。写真ごとに属性（写っている
+ * 面など）を選ばせるタグは付けない（投稿する人の負担にしない。面の仕様は
  * 2026-12-24 に全廃）。
  *
- * content は一言（任意・前後の空白は除く）の後に写真 URL を1行ずつ並べる。
- * imeta が読めないクライアントでも本文の URL から写真が見えるようにするためで、
+ * 生成物の投稿（generated = true、スライス50）: 集まった写真をもとに
+ * AI で生成した画像・動画の投稿。印 ["generated", "ai"] を付け、
+ * 読み取り側が本物の写真と分けて扱えるようにする。生成物には撮影年を
+ * 付けず（PostImage.date が渡されても載せない）、場所のピンも残さない
+ * （ピンは写真の投稿で採用するもので、生成物をピンの材料にしない）。
+ *
+ * content は一言（任意・前後の空白は除く）の後にメディア URL を1行ずつ並べる。
+ * imeta が読めないクライアントでも本文の URL からメディアが見えるようにするためで、
  * 読み取り側（browse/parse.ts）は imeta を優先し、無ければ本文 URL を使う。
  *
- * - placeId が空なら throw（場所に属さない写真投稿は作らない）。
- * - 写真が0枚なら throw（写真投稿が本分。文字だけの投稿は作らない）。
+ * - placeId が空なら throw（場所に属さない投稿は作らない）。
+ * - メディアが0点なら throw（メディア投稿が本分。文字だけの投稿は作らない）。
  * - placeLocation は場所のピン（座標は場所に付く。写真には付けない）。
  *   検証を通った座標のときだけタグに載せる（不正な座標は保存しない。
  *   検証は place-location.ts の isValidPlaceLocation）。
@@ -91,6 +107,8 @@ export function buildPhotoPostTemplate(input: {
   caption?: string;
   images: readonly PostImage[];
   placeLocation?: { lat: number; lng: number } | null;
+  /** 生成物（AI で生成した画像・動画）の投稿かどうか。 */
+  generated?: boolean;
   createdAt?: number;
 }): EventTemplate {
   const placeId = input.placeId.trim();
@@ -100,9 +118,14 @@ export function buildPhotoPostTemplate(input: {
   if (input.images.length === 0) {
     throw new Error("写真が選ばれていません");
   }
+  const generated = input.generated === true;
 
   const tags: string[][] = [...buildAutoTags(), ["place", placeId]];
+  if (generated) {
+    tags.push([GENERATED_TAG, GENERATED_KIND_AI]);
+  }
   if (
+    !generated &&
     input.placeLocation != null &&
     isValidPlaceLocation(input.placeLocation.lat, input.placeLocation.lng)
   ) {
@@ -116,8 +139,15 @@ export function buildPhotoPostTemplate(input: {
     if (image.mime !== undefined && image.mime !== "") {
       imeta.push(`m ${image.mime}`);
     }
-    if (image.date !== undefined && isValidPhotoDate(image.date)) {
+    if (!generated && image.date !== undefined && isValidPhotoYear(image.date)) {
       imeta.push(`taken ${image.date}`);
+    }
+    if (
+      image.durationSec !== undefined &&
+      Number.isFinite(image.durationSec) &&
+      image.durationSec > 0
+    ) {
+      imeta.push(`duration ${Math.round(image.durationSec)}`);
     }
     tags.push(imeta);
   }

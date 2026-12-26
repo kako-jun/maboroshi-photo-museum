@@ -30,7 +30,7 @@ import {
 } from "./place-feed.ts";
 import { placePageHref } from "./place-definitions.ts";
 
-const EMPTY_POSTS: PlacePosts = { posts: [] };
+const EMPTY_POSTS: PlacePosts = { posts: [], generatedPosts: [] };
 
 type CardsState =
   | { status: "loading" }

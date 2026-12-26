@@ -63,7 +63,7 @@ const { place } = Astro.props;
 
     <a class="post-cta" href={`/post/?place=${place.id}`}>
       <svg width="25" height="18" viewBox="0 0 30 22" fill="none" aria-hidden="true"><rect x="1.5" y="5" width="27" height="15.5" rx="3.5" stroke="#3a2703" stroke-width="2.4"/><path d="M10 5L12.2 1.5H17.8L20 5" stroke="#3a2703" stroke-width="2.4" stroke-linejoin="round"/><circle cx="15" cy="12.8" r="4.4" stroke="#3a2703" stroke-width="2.4"/></svg>
-      この場所に写真を投稿する
+      この場所に投稿する
     </a>
 
     <PlaceDetail client:load place={place} />

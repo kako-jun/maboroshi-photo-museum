@@ -14,7 +14,14 @@ import { applyAuthorNames, loadAuthorNames, withAuthorNames } from "./profiles.t
 
 /** 場所ページの表示データ。その場所の写真投稿の一覧。 */
 export interface PlacePosts {
+  /** 本物の写真の投稿（集まり具合の集計と「集まった写真」の区画の対象）。 */
   posts: PhotoPost[];
+  /**
+   * 生成物（AI で生成した画像・動画）の投稿（スライス50）。
+   * 写真とは分けて「生成された姿」の区画に出す。集まり具合（写真の
+   * 枚数・協力者数）には数えないため、posts とは別の組で持つ。
+   */
+  generatedPosts: PhotoPost[];
   /**
    * 場所のピン（組み込み定義の座標 ＞ 編集イベントのピン ＞ 定義イベント
    * のピン ＞ 同じ取得の投稿から導出された座標の優先順位で解決。
@@ -30,6 +37,8 @@ export interface PlacePosts {
  * - place タグが場所を指す投稿だけを入れる（写真ごとの属性タグは読まない）。
  * - 写真の無い投稿は数えない（進み具合は写真の枚数で測る）。写真として
  *   表示できる投稿だけを posts に新しい順で入れる。
+ * - 生成物の投稿は posts には入れず、generatedPosts に分ける
+ *   （写真と混ぜない・集まり具合に数えない。スライス50）。
  */
 function collectPlacePosts(events: readonly NostrEvent[]): Map<string, PlacePosts> {
   const byPlace = new Map<string, PlacePosts>();
@@ -40,10 +49,14 @@ function collectPlacePosts(events: readonly NostrEvent[]): Map<string, PlacePost
     if (post === null) continue;
     let entry = byPlace.get(placeId);
     if (entry === undefined) {
-      entry = { posts: [] };
+      entry = { posts: [], generatedPosts: [] };
       byPlace.set(placeId, entry);
     }
-    entry.posts.push(post);
+    if (post.generated) {
+      entry.generatedPosts.push(post);
+    } else {
+      entry.posts.push(post);
+    }
   }
   return byPlace;
 }
@@ -55,7 +68,7 @@ function collectPlacePosts(events: readonly NostrEvent[]): Map<string, PlacePost
  */
 export async function loadPlacePosts(placeId: string, limit = 200): Promise<PlacePosts> {
   const events = await fetchTaggedEvents(limit);
-  const entry = collectPlacePosts(events).get(placeId) ?? { posts: [] };
+  const entry = collectPlacePosts(events).get(placeId) ?? { posts: [], generatedPosts: [] };
   // ピンは同じ取得のイベントから解決する（追加の取得はしない）。実効の
   // 定義（組み込み／定義イベント＋最新の編集の上書き）は統合一覧から
   // 引き、その location を最優先に、無ければ投稿からの導出を使う。
@@ -65,7 +78,12 @@ export async function loadPlacePosts(placeId: string, limit = 200): Promise<Plac
     (candidate) => candidate.id === placeId,
   );
   const location = place?.location ?? derivePlaceLocations(events).get(placeId);
-  return { posts: await withAuthorNames(entry.posts), location };
+  const named = await withAuthorNames([...entry.posts, ...entry.generatedPosts]);
+  return {
+    posts: named.slice(0, entry.posts.length),
+    generatedPosts: named.slice(entry.posts.length),
+    location,
+  };
 }
 
 /** 全場所ぶんの読み込み結果。統合した場所一覧と、場所ごとの投稿の組。 */
@@ -85,13 +103,19 @@ async function loadAll(limit: number): Promise<AllPlaceData> {
   const events = await fetchTaggedEvents(limit);
   const places = mergePlaceDefinitions(events);
   const byPlace = collectPlacePosts(events);
-  const allPosts = [...byPlace.values()].flatMap((entry) => entry.posts);
+  const allPosts = [...byPlace.values()].flatMap((entry) => [
+    ...entry.posts,
+    ...entry.generatedPosts,
+  ]);
   if (allPosts.length === 0) return { places, byPlace };
   const names = await loadAuthorNames(allPosts.map((post) => post.pubkey));
   if (names.size === 0) return { places, byPlace };
   const named = new Map<string, PlacePosts>();
   for (const [placeId, entry] of byPlace) {
-    named.set(placeId, { posts: applyAuthorNames(entry.posts, names) });
+    named.set(placeId, {
+      posts: applyAuthorNames(entry.posts, names),
+      generatedPosts: applyAuthorNames(entry.generatedPosts, names),
+    });
   }
   return { places, byPlace: named };
 }
