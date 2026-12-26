@@ -28,7 +28,7 @@ vi.mock("../post/EditPlaceForm.tsx", () => ({
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PLACES, type Place } from "../data/places.ts";
-import DynamicPlacePage from "./DynamicPlacePage.tsx";
+import DynamicPlacePage, { PlaceDetailScreen } from "./DynamicPlacePage.tsx";
 
 const ADDED_PLACE: Place = {
   id: "d".repeat(64),
@@ -70,6 +70,20 @@ describe("DynamicPlacePage", () => {
     render(<DynamicPlacePage />);
     expect(await screen.findByRole("heading", { name: "金沢・ダイエー跡" })).toBeInTheDocument();
     expect(loadMergedPlacesMock).not.toHaveBeenCalled();
+  });
+
+  it("組み込みの場所は初期描画の時点で見出し・時代メモ・投稿導線が出る（SSR の静的 HTML に載る）", () => {
+    // 取得を待たず同期的に出ることが、静的 HTML に載ることの裏付け
+    // （島の初期状態が定義から ready になる）。
+    loadMergedPlacesMock.mockReturnValue(new Promise(() => {}));
+    render(<PlaceDetailScreen placeId={PLACES[0]!.id} />);
+    expect(
+      screen.getByRole("heading", { name: PLACES[0]!.name }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(PLACES[0]!.eraNote)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /この場所に投稿する/ }),
+    ).toHaveAttribute("href", `/post/?place=${PLACES[0]!.id}`);
   });
 
   it("定義イベントの場所には「場所を編集する」の入口が出て、押すと編集フォームが開く（スライス35）", async () => {

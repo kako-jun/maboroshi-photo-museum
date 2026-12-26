@@ -262,6 +262,7 @@ describe("initTabShell（場所の詳細の層、スライス52）", () => {
   function buildShellWithLayer(
     initialIndex = 0,
     layerOpen = false,
+    placeNames?: Record<string, string>,
   ): void {
     const panels = PATHS.map((path, i) => {
       const layer =
@@ -276,8 +277,12 @@ describe("initTabShell（場所の詳細の層、スライス52）", () => {
     const links = PATHS.map(
       (path, i) => `<a href="${path}">タブ${i}</a>`,
     ).join("");
+    const namesAttr =
+      placeNames !== undefined
+        ? ` data-place-names='${JSON.stringify(placeNames)}'`
+        : "";
     document.body.innerHTML = `
-      <div class="shell" data-initial-index="${initialIndex}">
+      <div class="shell" data-initial-index="${initialIndex}"${namesAttr}>
         <div class="shell-track">${panels}</div>
       </div>
       <nav>${links}</nav>`;
@@ -349,7 +354,38 @@ describe("initTabShell（場所の詳細の層、スライス52）", () => {
     expect(vw).toBeGreaterThan(0);
     expect(layer().hidden).toBe(false);
     expect(window.location.pathname).toBe("/place/daiei-kanazawa/");
-    expect(document.title).toBe(TITLES[0]);
+    // 題は開いた時点で場所ページのものに追随する（前のパネルの
+    // 題や場所タブの題のまま残らない）。名前が引けないシェルでは
+    // 汎用の場所ページの題になる。
+    expect(document.title).toBe("場所 | まぼろし写真館");
+  });
+
+  it("組み込み場所を開くと、題は開いた時点で場所名になる", () => {
+    buildShellWithLayer(0, false, { "daiei-kanazawa": "金沢・ダイエー跡" });
+    init();
+    click(placeLink("/place/daiei-kanazawa/", content(0)));
+    expect(document.title).toBe("金沢・ダイエー跡 | まぼろし写真館");
+  });
+
+  it("同じ場所が開いたままの bfcache 復元では、島への通知を送り直さない", () => {
+    buildShellWithLayer(0);
+    init();
+    const opened: string[] = [];
+    window.addEventListener(PLACE_OPEN_EVENT, (event) => {
+      opened.push((event as CustomEvent<{ placeId: string }>).detail.placeId);
+    });
+    click(placeLink("/place/daiei-kanazawa/", content(0)));
+    expect(opened).toEqual(["daiei-kanazawa"]);
+    // 同じ場所の URL のまま bfcache から復元される。
+    const pageshow = new Event("pageshow");
+    Object.defineProperty(pageshow, "persisted", { value: true });
+    window.dispatchEvent(pageshow);
+    expect(layer().hidden).toBe(false);
+    expect(opened).toEqual(["daiei-kanazawa"]);
+    // 別の場所の URL への popstate では通知し直す。
+    history.pushState({}, "", "/place/saigawa-pool/");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(opened).toEqual(["daiei-kanazawa", "saigawa-pool"]);
   });
 
   it("詳細の「戻る」で層が閉じて場所タブの一覧（/）に戻る", () => {

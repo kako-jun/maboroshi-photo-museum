@@ -5,6 +5,7 @@ import SearchPanel from "./panels/SearchPanel.astro";
 import PostPanel from "./panels/PostPanel.astro";
 import MePanel from "./panels/MePanel.astro";
 import ShellPlaceDetail from "../browse/ShellPlaceDetail.tsx";
+import { PLACES } from "../data/places.ts";
 
 // タブシェル（スライス49）。5つのタブ画面を1つの画面の中の5パネル
 // として持ち、下部タブはパネルの外に常駐させる。タブ間移動では
@@ -43,7 +44,13 @@ const TABS = [
 ] as const;
 ---
 
-<div class="shell" data-initial-index={initialIndex}>
+<div
+  class="shell"
+  data-initial-index={initialIndex}
+  data-place-names={JSON.stringify(
+    Object.fromEntries(PLACES.map((place) => [place.id, place.name])),
+  )}
+>
   <div
     class="shell-track"
     style={`transform: translateX(${-initialIndex * 100}%)`}

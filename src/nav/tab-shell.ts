@@ -239,6 +239,36 @@ export function initTabShell(): () => void {
   const placeLayer =
     panels[0]?.querySelector<HTMLElement>("[data-place-layer]") ?? null;
   let placeOpen = placeLayer !== null && !placeLayer.hidden;
+  // 開いている場所の ID（開いていない間は null）。placeOpen と対で
+  // 保ち、URL と表示が一致している復元では島を作り直さない判定に使う。
+  let openPlaceId: string | null = placeOpen
+    ? placeIdForUrl(new URL(window.location.href))
+    : null;
+
+  // 組み込み場所の ID → 場所名（TabShell.astro が data-place-names に
+  // 埋める）。詳細を開いた時点で題を場所名に立てるために使う。
+  // 引けない場所（利用者追加の場所）は汎用の題に倒し、詳細側が
+  // 読み終えた時点で場所名に書き直す。
+  const placeNames = new Map<string, string>();
+  try {
+    const parsed: unknown = JSON.parse(shell.dataset.placeNames ?? "{}");
+    if (parsed !== null && typeof parsed === "object") {
+      for (const [id, name] of Object.entries(
+        parsed as Record<string, unknown>,
+      )) {
+        if (typeof name === "string") placeNames.set(id, name);
+      }
+    }
+  } catch {
+    // 埋め込みが読めなければ全て汎用の題に倒す。
+  }
+
+  /** 場所の詳細を開いた時点の題。組み込み場所は場所名、それ以外は
+   *  汎用の場所ページの題（詳細側が読み終えれば場所名に替わる）。 */
+  function placeTitle(placeId: string): string {
+    const name = placeNames.get(placeId);
+    return name ? `${name} | まぼろし写真館` : "場所 | まぼろし写真館";
+  }
 
   const viewportWidth = () => shell.clientWidth || window.innerWidth;
 
@@ -279,6 +309,7 @@ export function initTabShell(): () => void {
    *  題は syncChrome でパネルのものへ戻る。 */
   function hidePlaceLayer(): void {
     placeOpen = false;
+    openPlaceId = null;
     if (placeLayer) placeLayer.hidden = true;
   }
 
@@ -323,12 +354,24 @@ export function initTabShell(): () => void {
     if (current !== 0) {
       activate(0, { push: false });
     }
+    // 既に同じ場所が開いている場合（bfcache 復元で URL と表示が
+    // 一致している場合）は、島を作り直さない。タブ側が「位置が
+    // 違うときだけ合わせ直す」作りと揃える。題も島が既に場所名に
+    // 立てているため触らない。
+    const alreadyOpen = placeOpen && openPlaceId === placeId;
     placeOpen = true;
+    openPlaceId = placeId;
     placeLayer.hidden = false;
-    placeLayer.scrollTop = 0;
-    window.dispatchEvent(
-      new CustomEvent(PLACE_OPEN_EVENT, { detail: { placeId } }),
-    );
+    if (!alreadyOpen) {
+      placeLayer.scrollTop = 0;
+      // 題は開いた時点で追随させる。詳細側が読み終えて場所名に
+      // 書き直すまでの間、前のパネルの題を残さない（取得に失敗
+      // しても場所ページらしい題のままになる）。
+      document.title = placeTitle(placeId);
+      window.dispatchEvent(
+        new CustomEvent(PLACE_OPEN_EVENT, { detail: { placeId } }),
+      );
+    }
     if (options.push && options.href) {
       try {
         history.pushState({ tabShellIndex: 0, placeId }, "", options.href);

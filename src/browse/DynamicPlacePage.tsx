@@ -40,7 +40,18 @@ type PageState =
  * 「見つからない」表示にする。
  */
 export function PlaceDetailScreen({ placeId }: { placeId: string | null }) {
-  const [state, setState] = useState<PageState>({ status: "loading" });
+  // 組み込みの場所は定義（places.ts）が手元にあるため、初期状態から
+  // 描ける。こうすると SSR の静的 HTML に見出し・時代メモ・投稿導線
+  // まで載る（JS が効かない環境でも場所名が見える。スライス52の
+  // レビュー指摘）。層の中で開き直すときは ShellPlaceDetail が key を
+  // 替えて作り直すため、この初期化が開くたびに効く。
+  const [state, setState] = useState<PageState>(() => {
+    if (placeId !== null && placeId !== "") {
+      const builtIn = findPlace(placeId);
+      if (builtIn !== undefined) return { status: "ready", place: builtIn };
+    }
+    return { status: "loading" };
+  });
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(false);
   // 編集成功時に実データ欄（ピン・集まり具合）を取り直すための世代。

@@ -6,10 +6,11 @@ import { PLACES, type Place } from "../../data/places.ts";
 // 場所ページは場所定義（data/places.ts の正本）から静的生成する。
 // スライス52以降はタブシェルの内側で描く: このページ自身がシェル
 // （全パネル＋場所パネルの内側の詳細の層）を body に持ち、詳細の層が
-// この場所を開いた状態で始まる。見出し・集まり具合・写真一覧は層の
-// 中の島（ShellPlaceDetail → PlaceDetailScreen）がブラウザ側で
-// Nostr から取得して描く（旧・静的見出し＋PlaceDetail 島の構成と
-// 同じ内容を、層の中で一つの島に寄せた）。
+// この場所を開いた状態で始まる。見出し・時代メモ・投稿導線は
+// 組み込みの定義から島の初期描画で静的 HTML にも載り（JS が効かない
+// 環境でも場所名が見える）、集まり具合・写真一覧は層の中の島
+// （ShellPlaceDetail → PlaceDetailScreen）がブラウザ側で Nostr から
+// 取得して描く。
 export function getStaticPaths() {
   return PLACES.map((place) => ({
     params: { id: place.id },
