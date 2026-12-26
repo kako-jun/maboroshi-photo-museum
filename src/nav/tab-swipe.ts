@@ -1,4 +1,5 @@
-// 下部タブの左右スワイプ切り替え（スライス46でページャー式に作り直し）。
+// 下部タブの左右スワイプ切り替え（スライス46でページャー式に作り直し、
+// スライス47でスワイプ中の見え方を修正）。
 //
 // 画面を左右にスワイプしたら、下部タブの並び順（場所／地図／探す／
 // 投稿する／マイページ）に隣の画面へ切り替える。スライス45は
@@ -6,9 +7,9 @@
 // 方式で、kako の実機で (1) 地図の上で効かない (2) スワイプ中に隣が
 // 見えない、と不評だった。スライス46はページャー式にする:
 //
-//   - 指の横移動に追随して現画面（body と下部タブ）が動き、進む方向の
-//     隣タブの内容が横から見え始める。離した位置が閾値を超えていれば
-//     そのまま滑り切って通常遷移し、超えていなければ両方戻る。
+//   - 指の横移動に追随して現画面が動き、進む方向の隣タブの内容が
+//     横から見え始める。離した位置が閾値を超えていればそのまま
+//     滑り切って通常遷移し、超えていなければ両方戻る。
 //   - 隣の内容は、事前取得（アイドル時／タッチ開始時）した隣タブ画面の
 //     HTML からスクリプトを除き、島（astro-island）も無力化した静的
 //     プレビュー。プレビューは操作できなくてよい（切り替えが確定
@@ -24,14 +25,27 @@
 //     触れたらページャーは追随を取り消して両方戻す。
 //   - 発火除外は編集面だけ: ピンピッカー（.post-pin-map）、入力欄・
 //     テキストエリア・セレクト・編集可能要素、横スクロールできる要素。
-//   - 下部タブ（nav）は body の中にあると、body の transform に
-//     引っ張られて固定位置が文書基準に化ける（transform が固定要素の
-//     基準箱になるため）。そのため初期化時に nav を <html> 直下へ
-//     移し、ビューポート基準のまま body とは独立に滑らせる。
-//     nav のスタイルは要素セレクタ（nav / nav a）だけなので、親を
-//     移しても見た目は変わらない。
 //   - 動きを減らす設定（prefers-reduced-motion）では追随も滑りも
 //     せず、離した位置の判定だけで即遷移する。
+//
+// スライス47の修正（kako の実機: 「5ボタンのフッタ部分まで毎回消えてる
+// し、動かし始めた途端いまの画面が消えている」）:
+//
+//   - 下部タブ（nav）はスワイプ中も固定する。nav には付け替えも
+//     transform も一切しない。滑らせるのは body の子要素のうち nav と
+//     スクリプト類を除いたコンテンツ要素だけ。body 自体を動かさない
+//     ので、position: fixed の nav と body::before の夜空は通常どおり
+//     ビューポートに残る。
+//   - 「動かし始めた途端に現画面が消える」の原因はプレビューレイヤー
+//     だった: レイヤーが不透明な夜空背景を持ち z-index 80 で body
+//     （z-index 0）と nav（同 50）の上に描かれるため、ドラッグ開始時に
+//     レイヤーが出た瞬間、ビューポート全体がその背景で覆われていた
+//     （現画面は下で正しく動いていても見えない）。レイヤーは背景を
+//     持たない透明な受け皿にし、地の夜空はプレビュー画面
+//     （.tab-pager-screen）自身が持つ。スロットは下部タブの高さぶん
+//     下を空け、プレビューが nav の領域に描かれることもない。
+//     プレビュー側の HTML からも nav は取り除く（本物のフッタが
+//     常に見えているので二重にもならない）。
 
 export const TAB_PATHS = ["/", "/map/", "/search/", "/post/", "/me/"] as const;
 
@@ -141,6 +155,11 @@ export function buildPreviewScreen(html: string): HTMLElement | null {
   for (const script of Array.from(screen.querySelectorAll("script"))) {
     script.remove();
   }
+  // 下部タブ（nav）は取り除く。本物のフッタはスワイプ中も固定で
+  // 常に見えているので、プレビュー側に写しは要らない（スライス47）。
+  for (const nav of Array.from(screen.querySelectorAll("nav"))) {
+    nav.remove();
+  }
   // 島（astro-island）も無力化する。astro-island は表示中ページで
   // カスタム要素として登録済みのため、そのまま実 DOM に差し込むと
   // ハイドレーションして実際に動き出す（ドラッグ開始のたびに両隣の
@@ -244,17 +263,33 @@ function ensureLayer(): HTMLElement {
   return layer;
 }
 
-function navElement(): HTMLElement | null {
-  return document.querySelector<HTMLElement>("nav");
+/** 滑らせる対象: body の子要素のうち、下部タブ（nav）とスクリプト類を
+ *  除いたコンテンツ要素。body 自体は動かさない（動かすと固定要素の
+ *  基準箱が body に化け、下部タブや夜空背景まで一緒に流れてしまう。
+ *  スライス46までは body と nav を一緒に滑らせていて、フッタまで
+ *  消える動きになっていた。スライス47）。
+ *  島（astro-island）は display: contents で箱を持たないため、
+ *  transform を付けても中身は動かない。その場合は子要素に降りて、
+ *  箱のある要素を対象にする。 */
+let slideEls: HTMLElement[] = [];
+
+function collectSlideTargets(): HTMLElement[] {
+  const targets: HTMLElement[] = [];
+  const walk = (el: Element): void => {
+    if (!(el instanceof HTMLElement)) return;
+    if (el.tagName === "NAV" || el.tagName === "SCRIPT" || el.tagName === "STYLE") return;
+    if (getComputedStyle(el).display === "contents") {
+      for (const child of Array.from(el.children)) walk(child);
+      return;
+    }
+    targets.push(el);
+  };
+  for (const child of Array.from(document.body.children)) walk(child);
+  return targets;
 }
 
-function bodyTransform(dx: number): string {
+function slideTransform(dx: number): string {
   return `translateX(${dx}px)`;
-}
-
-function navTransform(dx: number): string {
-  // 下部タブは通常時も中央寄せの translateX(-50%) を持つ。
-  return `translateX(-50%) translateX(${dx}px)`;
 }
 
 /** スロットに隣画面のプレビューを差し込む。キャッシュに無ければ
@@ -271,6 +306,7 @@ function fillSlot(slot: HTMLElement, path: string | null): void {
 
 function startDragVisuals(): void {
   const layerEl = ensureLayer();
+  slideEls = collectSlideTargets();
   const { prev, next } = neighborPathsFor(window.location.pathname);
   if (nextSlot) fillSlot(nextSlot, next);
   if (prevSlot) fillSlot(prevSlot, prev);
@@ -286,9 +322,7 @@ function applyDrag(dx: number): void {
   let effective = dx;
   if ((dx < 0 && !next) || (dx > 0 && !prev)) effective = dx * EDGE_RESISTANCE;
   dragDx = effective;
-  document.body.style.transform = bodyTransform(effective);
-  const nav = navElement();
-  if (nav) nav.style.transform = navTransform(effective);
+  for (const el of slideEls) el.style.transform = slideTransform(effective);
   if (nextSlot) {
     const show = dx < 0 && next !== null;
     nextSlot.style.visibility = show ? "visible" : "hidden";
@@ -306,8 +340,7 @@ function applyDrag(dx: number): void {
  *  ラインスタイルより優先されるため、見た目を素に戻すにはスタイルを
  *  消すだけでは足りず、アニメーション自体の取り消しが要る。 */
 function cancelDragAnimations(): void {
-  const nav = navElement();
-  for (const el of [document.body, nav, nextSlot, prevSlot]) {
+  for (const el of [...slideEls, nextSlot, prevSlot]) {
     if (!el || typeof el.getAnimations !== "function") continue;
     for (const anim of el.getAnimations()) anim.cancel();
   }
@@ -316,9 +349,8 @@ function cancelDragAnimations(): void {
 function clearDragVisuals(): void {
   if (layer) layer.classList.remove("is-active");
   document.documentElement.classList.remove("tab-pager-dragging");
-  document.body.style.transform = "";
-  const nav = navElement();
-  if (nav) nav.style.transform = "";
+  for (const el of slideEls) el.style.transform = "";
+  slideEls = [];
   for (const slot of [nextSlot, prevSlot]) {
     if (!slot) continue;
     slot.style.transform = "";
@@ -357,14 +389,16 @@ function commitDrag(dir: SwipeDirection, targetPath: string): void {
   const slot = dir === "next" ? nextSlot : prevSlot;
   const remaining = Math.max(vw - Math.abs(from), 0);
   const duration = Math.max(90, Math.round((remaining / vw) * COMMIT_BASE_DURATION_MS));
-  const bodyAnim = animateTransform(document.body, bodyTransform(from), bodyTransform(endX), duration);
-  const nav = navElement();
-  if (nav) animateTransform(nav, navTransform(from), navTransform(endX), duration);
+  let firstAnim: Animation | null = null;
+  for (const el of slideEls) {
+    const anim = animateTransform(el, slideTransform(from), slideTransform(endX), duration);
+    if (!firstAnim) firstAnim = anim;
+  }
   if (slot) {
     const slotFrom = dir === "next" ? from + vw : from - vw;
     animateTransform(slot, `translateX(${slotFrom}px)`, "translateX(0px)", duration);
   }
-  if (!bodyAnim) {
+  if (!firstAnim) {
     goTo(targetPath);
     return;
   }
@@ -374,7 +408,7 @@ function commitDrag(dir: SwipeDirection, targetPath: string): void {
     done = true;
     goTo(targetPath);
   };
-  bodyAnim.finished.then(goOnce, goOnce);
+  firstAnim.finished.then(goOnce, goOnce);
   // アニメーションの完了通知が来なくても遷移が止まらないように。
   window.setTimeout(goOnce, duration + 150);
 }
@@ -385,9 +419,11 @@ function cancelDrag(): void {
   const vw = window.innerWidth;
   // ドラッグだったので、終端の click は1回だけ止める。
   suppressNextClick();
-  const bodyAnim = animateTransform(document.body, bodyTransform(from), bodyTransform(0), CANCEL_DURATION_MS);
-  const nav = navElement();
-  if (nav) animateTransform(nav, navTransform(from), navTransform(0), CANCEL_DURATION_MS);
+  let firstAnim: Animation | null = null;
+  for (const el of slideEls) {
+    const anim = animateTransform(el, slideTransform(from), slideTransform(0), CANCEL_DURATION_MS);
+    if (!firstAnim) firstAnim = anim;
+  }
   for (const [slot, slotFrom] of [
     [nextSlot, from + vw],
     [prevSlot, from - vw],
@@ -396,7 +432,7 @@ function cancelDrag(): void {
       animateTransform(slot, `translateX(${slotFrom}px)`, `translateX(${slotFrom - from}px)`, CANCEL_DURATION_MS);
     }
   }
-  if (!bodyAnim) {
+  if (!firstAnim) {
     clearDragVisuals();
     return;
   }
@@ -407,7 +443,7 @@ function cancelDrag(): void {
     cancelDragAnimations();
     clearDragVisuals();
   };
-  bodyAnim.finished.then(finish, finish);
+  firstAnim.finished.then(finish, finish);
   window.setTimeout(finish, CANCEL_DURATION_MS + 150);
 }
 
@@ -568,11 +604,8 @@ function installSwipeListeners(): void {
  *  のモジュールスクリプトから呼ぶ。 */
 export function initTabSwipe(): void {
   if (typeof window === "undefined" || typeof document === "undefined") return;
-  // 下部タブを body の外（<html> 直下）へ移す。理由は冒頭のコメント参照。
-  const nav = document.querySelector("nav");
-  if (nav && nav.parentElement !== document.documentElement) {
-    document.documentElement.appendChild(nav);
-  }
+  // 下部タブ（nav）には一切触らない。付け替えも transform もしない
+  // （スワイプ中も固定で残す。スライス47。理由は冒頭のコメント参照）。
   schedulePrefetch();
   installSwipeListeners();
   // スワイプで遷移した直後にブラウザバックで戻ると（bfcache 復元）、
