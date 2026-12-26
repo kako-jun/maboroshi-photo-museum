@@ -18,6 +18,7 @@
 import { useEffect, useRef } from "react";
 import "leaflet/dist/leaflet.css";
 import { findPlace } from "../data/places.ts";
+import { PANEL_ACTIVATED_EVENT } from "../nav/tab-shell.ts";
 import type { Place } from "../data/places.ts";
 import { attachCooperativeGestures } from "./cooperative-gestures.ts";
 import { PIN_ICON_ANCHOR, PIN_ICON_HTML, PIN_ICON_SIZE } from "./pin-icon.ts";
@@ -43,12 +44,28 @@ export default function PlaceMap({ places }: { places: readonly Place[] }) {
     let cancelled = false;
     let map: import("leaflet").Map | undefined;
     let detachGestures: (() => void) | undefined;
+    let detachActivated: (() => void) | undefined;
 
     void (async () => {
       const L = await import("leaflet");
       if (cancelled || !containerRef.current) return;
 
       map = L.map(containerRef.current).setView(INITIAL_CENTER, INITIAL_ZOOM);
+      // タブシェル（スライス49）の中では、パネルは画面外にある間も
+      // 実寸を持つため、この初期化は本物の寸法で効く。それでも、
+      // パネルが表示側に切り替わるタイミングでは invalidateSize で
+      // 寸法を合わせ直す（フォント読み込み等で実寸が変わっていた
+      // 場合の保険）。シェルの外（場所ページ等）では通知は来ない。
+      const panel = containerRef.current.closest("[data-tab-panel]");
+      if (panel) {
+        const onActivated = () => {
+          map?.invalidateSize();
+        };
+        panel.addEventListener(PANEL_ACTIVATED_EVENT, onActivated);
+        detachActivated = () => {
+          panel.removeEventListener(PANEL_ACTIVATED_EVENT, onActivated);
+        };
+      }
       // 協調ジェスチャは地図ができた直後から効かせる（ピンの読み込みを待たない）。
       // 普段のドラッグは有効が既定（マウス操作は従来どおり）。
       if (hintRef.current) {
@@ -103,6 +120,7 @@ export default function PlaceMap({ places }: { places: readonly Place[] }) {
     return () => {
       cancelled = true;
       detachGestures?.();
+      detachActivated?.();
       map?.remove();
     };
   }, [places]);

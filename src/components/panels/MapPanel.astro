@@ -1,0 +1,41 @@
+---
+import MapPlaceList from "../../browse/MapPlaceList.tsx";
+import PlaceMap from "../../browse/PlaceMap.tsx";
+import { PLACES } from "../../data/places.ts";
+
+// 地図タブのパネルの中身（旧地図ページの body 中身。スライス49で
+// タブシェルのパネルに移設。Issue #30）。地図は OpenStreetMap タイル＋
+// Leaflet（PlaceMap 島）。ピンは座標が確認できた場所だけに立つ。
+// 座標のない場所も含め、全ての場所は下の一覧から場所ページへ入れる。
+// 一覧は定義イベントで追加された場所も含むため、MapPlaceList 島が
+// 統合一覧を描く。
+---
+
+<header class="map-head">
+  <a class="back" href="/"><svg class="back-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20.5 12H4.5M10.5 5.5L4 12l6.5 6.5" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>場所の一覧へ</a>
+  <h1>地図から探す</h1>
+</header>
+
+<div class="map-frame">
+  <PlaceMap client:load places={PLACES} />
+</div>
+
+<p class="note">
+  ピンは、場所の座標が確認できたところだけに立ちます。座標のない場所は、下の一覧から入れます。
+</p>
+
+<h2 class="section-title">場所の一覧</h2>
+
+<MapPlaceList client:load />
+
+<style>
+  /* 見出し（.map-head）・セクション見出し（.section-title）・場所の一覧
+     （.map-row 系）・下部タブは global.css の共用スタイルを使う。
+     ここには注記だけを置く。 */
+  .note {
+    margin: 14px 16px 0;
+    font-size: 12.5px;
+    color: var(--sub);
+    line-height: 1.7;
+  }
+</style>

@@ -1,0 +1,18 @@
+---
+import MyPage from "../../me/MyPage.tsx";
+
+// マイページタブのパネルの中身（旧マイページの body 中身。スライス49で
+// タブシェルのパネルに移設）。自分の鍵の状態・鍵の操作と、自分の投稿の
+// 一覧は MyPage 島がブラウザ側で行う（鍵・リレー接続がブラウザ専用の
+// ため client:only）。
+---
+
+<header class="place-head">
+  <a class="back" href="/"><svg class="back-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20.5 12H4.5M10.5 5.5L4 12l6.5 6.5" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>場所の一覧へ</a>
+  <h1>マイページ</h1>
+  <p class="era">投稿用の鍵の状態と、自分の投稿を確認できます。</p>
+</header>
+
+<MyPage client:only="react" />
+
+{/* 見出し（.place-head）は global.css の共用スタイルを使う */}

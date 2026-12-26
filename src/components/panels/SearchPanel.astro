@@ -1,0 +1,19 @@
+---
+import SearchPage from "../../browse/SearchPage.tsx";
+
+// 探すタブのパネルの中身（旧「探す」ページの body 中身。スライス49で
+// タブシェルのパネルに移設）。場所名の絞り込みは定義データからその場で
+// 行い、投稿本文の検索は SearchPage 島がブラウザ側で NIP-50 検索リレーへ
+// 問い合わせる（リレー接続がブラウザ専用のため島にする。静的な見出しは
+// ここに置く）。
+---
+
+<header class="place-head">
+  <a class="back" href="/"><svg class="back-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20.5 12H4.5M10.5 5.5L4 12l6.5 6.5" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>場所の一覧へ</a>
+  <h1>探す</h1>
+  <p class="era">場所の名前や、投稿に書かれた言葉で探せます。</p>
+</header>
+
+<SearchPage client:load />
+
+{/* 見出し（.place-head）は global.css の共用スタイルを使う */}

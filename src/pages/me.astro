@@ -1,10 +1,11 @@
 ---
 import "../styles/global.css";
-import TabSwipe from "../components/TabSwipe.astro";
-import MyPage from "../me/MyPage.tsx";
+import TabShell from "../components/TabShell.astro";
 
-// マイページ。自分の鍵の状態・鍵の操作と、自分の投稿の一覧は
-// MyPage 島がブラウザ側で行う（鍵・リレー接続がブラウザ専用のため client:only）。
+// マイページ（マイページタブ）。スライス49でタブシェル化: body は
+// 5タブ全パネルを持つシェルで、開くタブはこのページの位置
+// （マイページ=4）。パネルの中身は components/panels/MePanel.astro。
+// head（題・説明・OGP）は従来どおりこのページのものを使う。
 ---
 
 <!doctype html>
@@ -36,39 +37,7 @@ import MyPage from "../me/MyPage.tsx";
       content="https://maboroshi-photo-museum.llll-ll.com/assets/top-shashinkan.webp"
     />
   </head>
-  <body>
-    <header class="place-head">
-      <a class="back" href="/"><svg class="back-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20.5 12H4.5M10.5 5.5L4 12l6.5 6.5" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>場所の一覧へ</a>
-      <h1>マイページ</h1>
-      <p class="era">投稿用の鍵の状態と、自分の投稿を確認できます。</p>
-    </header>
-
-    <MyPage client:only="react" />
-
-    <nav>
-      <a href="/">
-        <span class="icon"><svg width="16" height="21" viewBox="0 0 20 27" fill="none" aria-hidden="true"><path d="M10 25C10 25 2 15.6 2 9.5C2 5.1 5.6 1.5 10 1.5C14.4 1.5 18 5.1 18 9.5C18 15.6 10 25 10 25Z" stroke="currentColor" stroke-width="2.4"/><circle cx="10" cy="9.5" r="3.2" fill="currentColor"/></svg></span>
-        場所
-      </a>
-      <a href="/map/">
-        <span class="icon"><svg width="22" height="17" viewBox="0 0 26 20" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="23" height="17" stroke="currentColor" stroke-width="2.2"/><path d="M9.2 1.5V18.5M16.8 1.5V18.5" stroke="currentColor" stroke-width="2.2"/></svg></span>
-        地図
-      </a>
-      <a href="/search/">
-        <span class="icon"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6.5" stroke="currentColor" stroke-width="2.4"/><path d="M13.5 13.5L18.5 18.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></span>
-        探す
-      </a>
-      <a href="/post/">
-        <span class="icon"><svg width="25" height="18" viewBox="0 0 30 22" fill="none" aria-hidden="true"><rect x="1.5" y="5" width="27" height="15.5" rx="3.5" stroke="currentColor" stroke-width="2.4"/><path d="M10 5L12.2 1.5H17.8L20 5" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><circle cx="15" cy="12.8" r="4.4" stroke="currentColor" stroke-width="2.4"/></svg></span>
-        投稿する
-      </a>
-      <a class="active" href="/me/" aria-current="page">
-        <span class="icon"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="6" r="3.6" stroke="currentColor" stroke-width="2.2"/><path d="M3 17.5C3.8 13.8 6.6 11.8 10 11.8C13.4 11.8 16.2 13.8 17 17.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span>
-        マイページ
-      </a>
-    </nav>
-    <TabSwipe />
+  <body class="shell-body">
+    <TabShell initialIndex={4} />
   </body>
 </html>
-
-{/* 見出し（.place-head）と下部タブは global.css の共用スタイルを使う */}
