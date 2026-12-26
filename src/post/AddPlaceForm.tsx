@@ -18,14 +18,15 @@
 // 初期位置は「そのまま採用」ではなく出発点で、利用者は地図で動かせるし
 // 外すこともできる。写真なしの単独登録では地図タップで置く。
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { notifyContentChanged } from "../browse/content-changed.ts";
 import { parsePlaceDefinitionEvent, placePageHref } from "../browse/place-definitions.ts";
 import type { Place, PlaceLocation } from "../data/places.ts";
 import { publishEvent } from "../nostr/client.ts";
 import { buildPlaceDefinitionTemplate } from "../nostr/events.ts";
 import { hasStoredKey, isNip07Enabled, signTemplate } from "../nostr/keys.ts";
 import { formatPlaceLocationValue } from "../nostr/place-location.ts";
-import { KeySetup, useNip07Available } from "./KeySetup.tsx";
+import { KeySetup, useKeyChanged, useNip07Available } from "./KeySetup.tsx";
 import PlacePinPicker from "./PlacePinPicker.tsx";
 
 type Phase =
@@ -50,7 +51,14 @@ export default function AddPlaceForm({
   /** 「やめる」が押されたとき（任意）。 */
   onCancel?: () => void;
 }) {
+  // 入力欄の id は実体ごとに一意にする。タブシェル（スライス49）では
+  // このフォームが複数のパネル（場所・地図・投稿）に同居しうるため、
+  // 固定 id のままだと重複してラベルの結び付けが壊れる。
+  const nameFieldId = useId();
+  const eraFieldId = useId();
   const [keyReady, setKeyReady] = useState<boolean>(() => hasStoredKey() || isNip07Enabled());
+  // 他のパネルで鍵が用意されたら、その場で判定し直す（PostComposer と同じ作法）。
+  useKeyChanged(() => setKeyReady(hasStoredKey() || isNip07Enabled()));
   const nip07Available = useNip07Available();
   const [name, setName] = useState("");
   const [eraNote, setEraNote] = useState("");
@@ -147,6 +155,8 @@ export default function AddPlaceForm({
       if (place === null) {
         throw new Error("場所の追加に失敗しました。もう一度お試しください。");
       }
+      // 追加が公開されたら、他のパネルへ内容の変更を通知する。
+      notifyContentChanged();
       setPhase({ status: "done", place });
       onAdded?.(place);
     } catch (error) {
@@ -162,11 +172,11 @@ export default function AddPlaceForm({
 
   return (
     <div>
-      <label className="post-label" htmlFor="add-place-name">
+      <label className="post-label" htmlFor={nameFieldId}>
         場所の名前
       </label>
       <input
-        id="add-place-name"
+        id={nameFieldId}
         className="post-input"
         type="text"
         value={name}
@@ -175,11 +185,11 @@ export default function AddPlaceForm({
         disabled={working}
       />
 
-      <label className="post-label" htmlFor="add-place-era">
+      <label className="post-label" htmlFor={eraFieldId}>
         時代メモ（任意）
       </label>
       <input
-        id="add-place-era"
+        id={eraFieldId}
         className="post-input"
         type="text"
         value={eraNote}

@@ -1,0 +1,249 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { PANEL_ACTIVATED_EVENT, initTabShell } from "./tab-shell.ts";
+
+const TITLES = ["題0", "題1", "題2", "題3", "題4"];
+const PATHS = ["/", "/map/", "/search/", "/post/", "/me/"];
+
+function buildShell(initialIndex = 0): void {
+  const panels = PATHS.map(
+    (path, i) =>
+      `<section data-tab-panel data-path="${path}" data-title="${TITLES[i]}"><p data-content="${i}">本文${i}</p></section>`,
+  ).join("");
+  const links = PATHS.map(
+    (path, i) => `<a href="${path}">タブ${i}</a>`,
+  ).join("");
+  document.body.innerHTML = `
+    <div class="shell" data-initial-index="${initialIndex}">
+      <div class="shell-track">${panels}</div>
+    </div>
+    <nav>${links}</nav>`;
+}
+
+function touchEvent(
+  type: string,
+  points: { clientX: number; clientY: number }[],
+): Event {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "touches", {
+    value: type === "touchend" || type === "touchcancel" ? [] : points,
+  });
+  Object.defineProperty(event, "changedTouches", { value: points });
+  return event;
+}
+
+function track(): HTMLElement {
+  return document.querySelector(".shell-track")!;
+}
+function panel(i: number): HTMLElement {
+  return document.querySelectorAll("[data-tab-panel]")[i] as HTMLElement;
+}
+function content(i: number): Element {
+  return document.querySelector(`[data-content="${i}"]`)!;
+}
+
+describe("initTabShell", () => {
+  let destroy: (() => void) | undefined;
+  const init = (): void => {
+    destroy = initTabShell();
+  };
+
+  beforeEach(() => {
+    buildShell(0);
+    history.pushState({}, "", "/");
+    document.title = "初期題";
+  });
+
+  afterEach(() => {
+    // リスナは document / window に付くため、テスト間で残すと
+    // 次のテストのシェルと干渉する（先に付いた側が preventDefault
+    // して受け替えを止めてしまう）。必ず外す。
+    destroy?.();
+    destroy = undefined;
+  });
+
+  it("初期タブが選択中になり、他のパネルは inert + aria-hidden になる", () => {
+    init();
+    expect(panel(0).getAttribute("aria-hidden")).toBe("false");
+    expect((panel(0) as HTMLElement & { inert?: boolean }).inert).toBe(false);
+    expect(panel(1).getAttribute("aria-hidden")).toBe("true");
+    expect((panel(1) as HTMLElement & { inert?: boolean }).inert).toBe(true);
+    const links = document.querySelectorAll("nav a");
+    expect(links[0]?.classList.contains("active")).toBe(true);
+    expect(links[0]?.getAttribute("aria-current")).toBe("page");
+    expect(links[1]?.classList.contains("active")).toBe(false);
+    expect(document.title).toBe(TITLES[0]);
+    // track は現在位置（0）に静止している。
+    expect(track().style.transform).toBe("translateX(0px)");
+  });
+
+  it("下部タブのタップでパネルが切り替わり、履歴に積まれ、通知が飛ぶ", () => {
+    init();
+    const activated: number[] = [];
+    panel(1).addEventListener(PANEL_ACTIVATED_EVENT, () => activated.push(1));
+    const link = document.querySelectorAll("nav a")[1]!;
+    const notPrevented = link.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true }),
+    );
+    // クリックは受け替えられ、ページ遷移にはならない。
+    expect(notPrevented).toBe(false);
+    const vw = window.innerWidth;
+    expect(track().style.transform).toBe(`translateX(${-vw}px)`);
+    expect(document.title).toBe(TITLES[1]);
+    expect(window.location.pathname).toBe("/map/");
+    expect(activated).toEqual([1]);
+    expect(panel(1).getAttribute("aria-hidden")).toBe("false");
+    expect(panel(0).getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("戻る・進む（popstate）では履歴に積まずに切り替わる", () => {
+    init();
+    document
+      .querySelectorAll("nav a")[2]!
+      .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(window.location.pathname).toBe("/search/");
+    // ブラウザが戻った状態を再現する: URL を戻して popstate を送る。
+    history.pushState({}, "", "/");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(track().style.transform).toBe("translateX(0px)");
+    expect(document.title).toBe(TITLES[0]);
+  });
+
+  it("横移動に追随して track が動き、閾値未満で離すと戻る", () => {
+    init();
+    content(0).dispatchEvent(touchEvent("touchstart", [{ clientX: 280, clientY: 120 }]));
+    content(0).dispatchEvent(touchEvent("touchmove", [{ clientX: 200, clientY: 126 }]));
+    expect(track().style.transform).toBe("translateX(-80px)");
+    content(0).dispatchEvent(touchEvent("touchmove", [{ clientX: 245, clientY: 124 }]));
+    expect(track().style.transform).toBe("translateX(-35px)");
+    content(0).dispatchEvent(touchEvent("touchend", [{ clientX: 245, clientY: 124 }]));
+    // 元のタブ位置へ戻る。
+    expect(track().style.transform).toBe("translateX(0px)");
+    expect(window.location.pathname).toBe("/");
+  });
+
+  it("閾値を超えて離すと隣タブへ切り替わる", () => {
+    init();
+    content(0).dispatchEvent(touchEvent("touchstart", [{ clientX: 280, clientY: 120 }]));
+    content(0).dispatchEvent(touchEvent("touchmove", [{ clientX: 160, clientY: 124 }]));
+    content(0).dispatchEvent(touchEvent("touchend", [{ clientX: 120, clientY: 118 }]));
+    const vw = window.innerWidth;
+    expect(track().style.transform).toBe(`translateX(${-vw}px)`);
+    expect(window.location.pathname).toBe("/map/");
+    expect(document.title).toBe(TITLES[1]);
+  });
+
+  it("縦の動きでは追随しない（パネルのスクロールに譲る）", () => {
+    init();
+    content(0).dispatchEvent(touchEvent("touchstart", [{ clientX: 200, clientY: 100 }]));
+    content(0).dispatchEvent(touchEvent("touchmove", [{ clientX: 196, clientY: 220 }]));
+    content(0).dispatchEvent(touchEvent("touchend", [{ clientX: 190, clientY: 320 }]));
+    expect(track().style.transform).toBe("translateX(0px)");
+  });
+
+  it("端では回り込まない（左端で右スワイプしても切り替わらない）", () => {
+    init();
+    content(0).dispatchEvent(touchEvent("touchstart", [{ clientX: 100, clientY: 120 }]));
+    content(0).dispatchEvent(touchEvent("touchmove", [{ clientX: 260, clientY: 124 }]));
+    content(0).dispatchEvent(touchEvent("touchend", [{ clientX: 300, clientY: 122 }]));
+    expect(track().style.transform).toBe("translateX(0px)");
+    expect(window.location.pathname).toBe("/");
+  });
+
+  it("ロック前にずれたパネルのスクロール位置は、ロック時に開始時点へ戻る", () => {
+    init();
+    const p = panel(0);
+    content(0).dispatchEvent(touchEvent("touchstart", [{ clientX: 280, clientY: 120 }]));
+    // ブラウザ（コンポジッタ）がロック前に縦スクロールした状態を模擬する。
+    p.scrollTop = 30;
+    content(0).dispatchEvent(touchEvent("touchmove", [{ clientX: 200, clientY: 126 }]));
+    expect(track().style.transform).toBe("translateX(-80px)");
+    expect(p.scrollTop).toBe(0);
+    content(0).dispatchEvent(touchEvent("touchend", [{ clientX: 278, clientY: 121 }]));
+  });
+
+  it("2本目の指が触れたら追随を取り消して戻る", () => {
+    init();
+    content(0).dispatchEvent(touchEvent("touchstart", [{ clientX: 280, clientY: 120 }]));
+    content(0).dispatchEvent(touchEvent("touchmove", [{ clientX: 200, clientY: 126 }]));
+    expect(track().style.transform).toBe("translateX(-80px)");
+    content(0).dispatchEvent(
+      touchEvent("touchstart", [
+        { clientX: 200, clientY: 126 },
+        { clientX: 120, clientY: 300 },
+      ]),
+    );
+    expect(track().style.transform).toBe("translateX(0px)");
+  });
+
+  it("ピンピッカーの上では追随しない", () => {
+    document.body.innerHTML = `
+      <div class="shell" data-initial-index="3">
+        <div class="shell-track">
+          ${PATHS.map(
+            (path, i) =>
+              `<section data-tab-panel data-path="${path}" data-title="${TITLES[i]}">${
+                i === 3
+                  ? `<div class="post-pin-map"><span data-pin>ピン</span></div>`
+                  : `<p>本文${i}</p>`
+              }</section>`,
+          ).join("")}
+        </div>
+      </div>
+      <nav>${PATHS.map((path, i) => `<a href="${path}">タブ${i}</a>`).join("")}</nav>`;
+    history.pushState({}, "", "/post/");
+    init();
+    const pin = document.querySelector("[data-pin]")!;
+    pin.dispatchEvent(touchEvent("touchstart", [{ clientX: 280, clientY: 120 }]));
+    pin.dispatchEvent(touchEvent("touchmove", [{ clientX: 160, clientY: 124 }]));
+    const vw = window.innerWidth;
+    // 投稿パネル（3）の静止位置のまま動かない。
+    expect(track().style.transform).toBe(`translateX(${-3 * vw}px)`);
+  });
+
+  it("クエリ付きのタブリンクは受け替えない（従来どおりページ読み込み）", () => {
+    init();
+    const anchor = document.createElement("a");
+    anchor.href = "/post/?place=abc";
+    anchor.textContent = "この場所に写真を投稿する";
+    panel(0).appendChild(anchor);
+    const notPrevented = anchor.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true }),
+    );
+    // 受け替えず、ブラウザの既定の遷移に委ねる（この環境では
+    // 合成クリックでも実際に URL が遷移先へ変わる）。
+    expect(notPrevented).toBe(true);
+    expect(window.location.pathname).toBe("/post/");
+    expect(window.location.search).toBe("?place=abc");
+    expect(document.title).toBe(TITLES[0]);
+  });
+
+  it("タブ外へのリンク（場所ページ）は受け替えない", () => {
+    init();
+    const anchor = document.createElement("a");
+    anchor.href = "/place/daiei-kanazawa/";
+    anchor.textContent = "金沢・ダイエー跡";
+    panel(0).appendChild(anchor);
+    const notPrevented = anchor.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true }),
+    );
+    expect(notPrevented).toBe(true);
+    expect(window.location.pathname).toBe("/place/daiei-kanazawa/");
+    expect(document.title).toBe(TITLES[0]);
+  });
+
+  it("bfcache 復元（pageshow persisted）ではドラッグ途中の見た目が残らない", () => {
+    init();
+    content(0).dispatchEvent(touchEvent("touchstart", [{ clientX: 280, clientY: 120 }]));
+    content(0).dispatchEvent(touchEvent("touchmove", [{ clientX: 200, clientY: 126 }]));
+    expect(track().style.transform).toBe("translateX(-80px)");
+    const pageshow = new Event("pageshow");
+    Object.defineProperty(pageshow, "persisted", { value: true });
+    window.dispatchEvent(pageshow);
+    expect(track().style.transform).toBe("translateX(0px)");
+  });
+
+  it("シェルの無い画面では何もしない", () => {
+    document.body.innerHTML = `<main><p>場所ページ</p></main>`;
+    expect(() => initTabShell()).not.toThrow();
+  });
+});

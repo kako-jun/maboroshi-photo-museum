@@ -22,6 +22,7 @@
 // （スライス21・28）。
 
 import { useEffect, useState } from "react";
+import { usePanelContentRefresh } from "./content-changed.ts";
 import {
   BADGE_COLORS,
   buildActivityLog,
@@ -31,7 +32,7 @@ import {
   type ContributorBadge,
   type GatheringTotals,
 } from "./gathering.ts";
-import { loadAllPlaceDataShared } from "./place-feed.ts";
+import { invalidateAllPlaceDataShared, loadAllPlaceDataShared } from "./place-feed.ts";
 
 type LogState =
   | { status: "loading" }
@@ -47,9 +48,17 @@ export default function ActivityLog() {
   const [state, setState] = useState<LogState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
+  // 場所カードと同じく、内容が変わったらパネル表示時に読み直す
+  // （共有取得の無効化は場所カード側と合わせても冪等で、取得は共有される）。
+  usePanelContentRefresh("/", () => {
+    invalidateAllPlaceDataShared();
+    setAttempt((n) => n + 1);
+  });
+
   useEffect(() => {
     let cancelled = false;
-    setState({ status: "loading" });
+    // 表示済みのデータを読み直す間は、前の表示を保つ（PlaceCards と同じ作法）。
+    setState((prev) => (prev.status === "ready" ? prev : { status: "loading" }));
     loadAllPlaceDataShared()
       .then((data) => {
         if (!cancelled) {

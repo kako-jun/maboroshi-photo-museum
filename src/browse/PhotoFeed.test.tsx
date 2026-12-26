@@ -8,8 +8,10 @@ vi.mock("./feed.ts", () => ({
   loadFeedPosts: loadFeedPostsMock,
 }));
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PANEL_ACTIVATED_EVENT } from "../nav/tab-shell.ts";
+import { CONTENT_CHANGED_EVENT } from "./content-changed.ts";
 import PhotoFeed from "./PhotoFeed.tsx";
 import type { PhotoPost } from "./parse.ts";
 
@@ -70,6 +72,35 @@ describe("PhotoFeed", () => {
     fireEvent.click(button);
     const img = await screen.findByRole("img");
     expect(img).toHaveAttribute("src", "https://example.com/shop.jpg");
+    expect(loadFeedPostsMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("他のパネルで投稿があれば、次に場所パネルが表示されたときに読み直す", async () => {
+    const POST2: PhotoPost = {
+      ...POST,
+      id: "id-2",
+      caption: "取り壊された駅舎",
+      imageUrls: ["https://example.com/station.jpg"],
+    };
+    loadFeedPostsMock
+      .mockResolvedValueOnce([POST])
+      .mockResolvedValue([POST, POST2]);
+    const { container } = render(
+      <section data-tab-panel data-path="/" aria-hidden="true">
+        <PhotoFeed />
+      </section>,
+    );
+    expect(await screen.findByText("閉店した駅前食堂")).toBeInTheDocument();
+    expect(loadFeedPostsMock).toHaveBeenCalledTimes(1);
+    act(() => {
+      window.dispatchEvent(new Event(CONTENT_CHANGED_EVENT));
+    });
+    expect(loadFeedPostsMock).toHaveBeenCalledTimes(1);
+    const panel = container.querySelector('[data-tab-panel][data-path="/"]');
+    act(() => {
+      panel?.dispatchEvent(new Event(PANEL_ACTIVATED_EVENT, { bubbles: true }));
+    });
+    expect(await screen.findByText("取り壊された駅舎")).toBeInTheDocument();
     expect(loadFeedPostsMock).toHaveBeenCalledTimes(2);
   });
 

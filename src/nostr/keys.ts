@@ -24,6 +24,21 @@ declare global {
 // 破損リスクに晒すため、集約ストレージには載せない。
 const SK_KEY = "maboroshi:sk";
 
+/**
+ * 鍵の状態が変わったときに window へ送る通知。タブシェル（スライス49）では
+ * 鍵を扱う画面（投稿・マイページ・場所追加・場所編集）が別パネルに同居し、
+ * パネルは生き続けるため、片方のパネルでの作成・取り込み・作り直し・
+ * NIP-07 切替を、他のパネルがその場で知って状態を読み直せるようにする
+ * （読み直しは冪等なので、通知が複数回飛んでも問題ない）。
+ */
+export const KEY_CHANGED_EVENT = "maboroshi:key-changed";
+
+/** 鍵の変更を通知する。SSR 評価時は何もしない。 */
+function notifyKeyChanged(): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(KEY_CHANGED_EVENT));
+}
+
 // NIP-07 有効フラグも sk と同じく identity-critical なので専用キー `maboroshi:useNip07` で隔離する。
 // 集約側のデータが一括リセット等で消えてもフラグが保たれるようにするためで、フラグが
 // 消えて isNip07Enabled() が false に落ちると、投稿経路が新規ローカル鍵をサイレント生成し、
@@ -50,6 +65,7 @@ export function generateAndStoreSecretKey(): Uint8Array {
   const sk = generateSecretKey();
   getLS()?.setItem(SK_KEY, bytesToHex(sk));
   setUseNip07(false);
+  notifyKeyChanged();
   return sk;
 }
 
@@ -120,6 +136,7 @@ export function setUseNip07(use: boolean): void {
   } else {
     ls.removeItem(USE_NIP07_KEY);
   }
+  notifyKeyChanged();
 }
 
 // ---- 公開鍵・署名 -----------------------------------------------------------
@@ -182,4 +199,5 @@ export function importNsec(nsec: string): void {
   }
   getLS()?.setItem(SK_KEY, bytesToHex(decoded.data));
   setUseNip07(false);
+  notifyKeyChanged();
 }

@@ -1,0 +1,114 @@
+---
+import HomePanel from "./panels/HomePanel.astro";
+import MapPanel from "./panels/MapPanel.astro";
+import SearchPanel from "./panels/SearchPanel.astro";
+import PostPanel from "./panels/PostPanel.astro";
+import MePanel from "./panels/MePanel.astro";
+
+// タブシェル（スライス49）。5つのタブ画面を1つの画面の中の5パネル
+// として持ち、下部タブはパネルの外に常駐させる。タブ間移動では
+// ページ読み込みが発生しない（方式の正本は src/nav/tab-shell.ts の
+// 冒頭コメントと docs/spec.md のスライス49の項）。
+// 各タブページ（index / map / search / post / me）は head だけを持ち、
+// body はこのシェルに初期タブを渡して描く。初期位置は SSR の時点で
+// track の transform に焼き込むため、開いたタブが最初から表示され、
+// 違うパネルが一瞬見えることはない。
+
+interface Props {
+  initialIndex: number;
+}
+
+const { initialIndex } = Astro.props;
+
+// タブの並び（場所／地図／探す／投稿する／マイページ）と、各タブの
+// 題（切り替え時に document.title を合わせるための控え）。
+// パスと並びの正本は src/nav/tab-shell.ts の TAB_PATHS。
+const TABS = [
+  { path: "/", title: "まぼろし写真館 — もう行けない場所の写真を集め、生成AIで蘇らせる" },
+  { path: "/map/", title: "地図から探す — まぼろし写真館" },
+  { path: "/search/", title: "探す | まぼろし写真館" },
+  { path: "/post/", title: "写真を投稿する | まぼろし写真館" },
+  { path: "/me/", title: "マイページ | まぼろし写真館" },
+] as const;
+---
+
+<div class="shell" data-initial-index={initialIndex}>
+  <div
+    class="shell-track"
+    style={`transform: translateX(${-initialIndex * 100}%)`}
+  >
+    <section
+      class="shell-panel"
+      data-tab-panel
+      data-path={TABS[0].path}
+      data-title={TABS[0].title}
+      aria-hidden={initialIndex !== 0}
+    >
+      <HomePanel />
+    </section>
+    <section
+      class="shell-panel"
+      data-tab-panel
+      data-path={TABS[1].path}
+      data-title={TABS[1].title}
+      aria-hidden={initialIndex !== 1}
+    >
+      <MapPanel />
+    </section>
+    <section
+      class="shell-panel"
+      data-tab-panel
+      data-path={TABS[2].path}
+      data-title={TABS[2].title}
+      aria-hidden={initialIndex !== 2}
+    >
+      <SearchPanel />
+    </section>
+    <section
+      class="shell-panel"
+      data-tab-panel
+      data-path={TABS[3].path}
+      data-title={TABS[3].title}
+      aria-hidden={initialIndex !== 3}
+    >
+      <PostPanel />
+    </section>
+    <section
+      class="shell-panel"
+      data-tab-panel
+      data-path={TABS[4].path}
+      data-title={TABS[4].title}
+      aria-hidden={initialIndex !== 4}
+    >
+      <MePanel />
+    </section>
+  </div>
+</div>
+
+<nav>
+  <a class={initialIndex === 0 ? "active" : undefined} href="/" aria-current={initialIndex === 0 ? "page" : undefined}>
+    <span class="icon"><svg width="16" height="21" viewBox="0 0 20 27" fill="none" aria-hidden="true"><path d="M10 25C10 25 2 15.6 2 9.5C2 5.1 5.6 1.5 10 1.5C14.4 1.5 18 5.1 18 9.5C18 15.6 10 25 10 25Z" stroke="currentColor" stroke-width="2.4"/><circle cx="10" cy="9.5" r="3.2" fill="currentColor"/></svg></span>
+    場所
+  </a>
+  <a class={initialIndex === 1 ? "active" : undefined} href="/map/" aria-current={initialIndex === 1 ? "page" : undefined}>
+    <span class="icon"><svg width="22" height="17" viewBox="0 0 26 20" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="23" height="17" stroke="currentColor" stroke-width="2.2"/><path d="M9.2 1.5V18.5M16.8 1.5V18.5" stroke="currentColor" stroke-width="2.2"/></svg></span>
+    地図
+  </a>
+  <a class={initialIndex === 2 ? "active" : undefined} href="/search/" aria-current={initialIndex === 2 ? "page" : undefined}>
+    <span class="icon"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6.5" stroke="currentColor" stroke-width="2.4"/><path d="M13.5 13.5L18.5 18.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></span>
+    探す
+  </a>
+  <a class={initialIndex === 3 ? "active" : undefined} href="/post/" aria-current={initialIndex === 3 ? "page" : undefined}>
+    <span class="icon"><svg width="25" height="18" viewBox="0 0 30 22" fill="none" aria-hidden="true"><rect x="1.5" y="5" width="27" height="15.5" rx="3.5" stroke="currentColor" stroke-width="2.4"/><path d="M10 5L12.2 1.5H17.8L20 5" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><circle cx="15" cy="12.8" r="4.4" stroke="currentColor" stroke-width="2.4"/></svg></span>
+    投稿する
+  </a>
+  <a class={initialIndex === 4 ? "active" : undefined} href="/me/" aria-current={initialIndex === 4 ? "page" : undefined}>
+    <span class="icon"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="6" r="3.6" stroke="currentColor" stroke-width="2.2"/><path d="M3 17.5C3.8 13.8 6.6 11.8 10 11.8C13.4 11.8 16.2 13.8 17 17.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span>
+    マイページ
+  </a>
+</nav>
+
+<script>
+  import { initTabShell } from "../nav/tab-shell.ts";
+  initTabShell();
+</script>

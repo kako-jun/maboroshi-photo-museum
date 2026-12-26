@@ -1,0 +1,18 @@
+---
+import PostComposer from "../../post/PostComposer.tsx";
+
+// 投稿するタブのパネルの中身（旧投稿ページの body 中身。スライス49で
+// タブシェルのパネルに移設）。場所の選択、写真のアップロード、署名と
+// publish は PostComposer 島がブラウザ側で行う（鍵・File・リレー接続が
+// ブラウザ専用のため client:only）。
+---
+
+<header class="place-head">
+  <a class="back" href="/"><svg class="back-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20.5 12H4.5M10.5 5.5L4 12l6.5 6.5" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>場所の一覧へ</a>
+  <h1>写真を投稿する</h1>
+  <p class="era">場所を選んで、写真を送ってください。写真が集まると、その場所がよみがえります。</p>
+</header>
+
+<PostComposer client:only="react" />
+
+{/* 見出し（.place-head）は global.css の共用スタイルを使う */}

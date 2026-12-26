@@ -133,6 +133,18 @@ export function loadAllPlaceDataShared(limit = 200): Promise<AllPlaceData> {
   return sharedAllPlaceData;
 }
 
+/**
+ * 共有取得のキャッシュを破棄する。投稿・場所追加・場所編集で内容が
+ * 変わったあと、パネル表示時の再取得（browse/content-changed.ts）が
+ * 古い取得結果ではなく新しい取得を走らせるために使う。破棄後に
+ * loadAllPlaceDataShared を呼んだ島が新しい取得を始め、同時の他の島は
+ * それを共有する。
+ */
+export function invalidateAllPlaceDataShared(): void {
+  sharedAllPlaceData = null;
+  sharedAllPlacePosts = null;
+}
+
 let sharedAllPlacePosts: Promise<ReadonlyMap<string, PlacePosts>> | null = null;
 
 /**

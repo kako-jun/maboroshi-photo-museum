@@ -23,6 +23,7 @@
 // 再試行で解決できれば通常どおり送信できる。
 
 import { useEffect, useRef, useState } from "react";
+import { notifyContentChanged } from "../browse/content-changed.ts";
 import { loadDerivedPlaceLocations } from "../browse/place-location.ts";
 import { applyPlaceEdit, parsePlaceEditEvent } from "../browse/place-edits.ts";
 import type { Place, PlaceLocation } from "../data/places.ts";
@@ -30,7 +31,7 @@ import { publishEvent } from "../nostr/client.ts";
 import { buildPlaceEditTemplate } from "../nostr/events.ts";
 import { hasStoredKey, isNip07Enabled, signTemplate } from "../nostr/keys.ts";
 import { formatPlaceLocationValue } from "../nostr/place-location.ts";
-import { KeySetup, useNip07Available } from "./KeySetup.tsx";
+import { KeySetup, useKeyChanged, useNip07Available } from "./KeySetup.tsx";
 import PlacePinPicker from "./PlacePinPicker.tsx";
 
 type Phase =
@@ -52,6 +53,8 @@ export default function EditPlaceForm({
   onCancel?: () => void;
 }) {
   const [keyReady, setKeyReady] = useState<boolean>(() => hasStoredKey() || isNip07Enabled());
+  // 他のパネルで鍵が用意されたら、その場で判定し直す（AddPlaceForm と同じ作法）。
+  useKeyChanged(() => setKeyReady(hasStoredKey() || isNip07Enabled()));
   const nip07Available = useNip07Available();
   const [name, setName] = useState(place.name);
   const [eraNote, setEraNote] = useState(place.eraNote);
@@ -158,6 +161,8 @@ export default function EditPlaceForm({
         throw new Error("場所の編集に失敗しました。もう一度お試しください。");
       }
       const updated = applyPlaceEdit(place, edit);
+      // 編集が公開されたら、他のパネルへ内容の変更を通知する。
+      notifyContentChanged();
       setPhase({ status: "done", place: updated });
       onEdited?.(updated);
     } catch (error) {

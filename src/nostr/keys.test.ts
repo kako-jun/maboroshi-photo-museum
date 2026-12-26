@@ -1,7 +1,8 @@
 import { finalizeEvent, getPublicKey } from "nostr-tools/pure";
 import { bytesToHex } from "nostr-tools/utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  KEY_CHANGED_EVENT,
   exportNsec,
   generateAndStoreSecretKey,
   getExistingPublicKeyHex,
@@ -227,5 +228,54 @@ describe("keys: NIP-07（フラグの隔離＝アカウント分岐事故の防�
     expect(window.localStorage.getItem(USE_NIP07_KEY)).toBeNull();
     expect(isNip07Enabled()).toBe(false);
     expect(bytesToHex(getStoredSecretKey() as Uint8Array)).toBe(bytesToHex(FIXED_SK));
+  });
+});
+
+describe("keys: 鍵変更の通知（KEY_CHANGED_EVENT、スライス49のレビュー対応）", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    clearNip07();
+  });
+  afterEach(() => {
+    window.localStorage.clear();
+    clearNip07();
+  });
+
+  it("鍵の作成・取り込み・NIP-07 切替のたびに通知が飛ぶ", () => {
+    const listener = vi.fn();
+    window.addEventListener(KEY_CHANGED_EVENT, listener);
+    try {
+      generateAndStoreSecretKey();
+      expect(listener).toHaveBeenCalled();
+
+      listener.mockClear();
+      window.localStorage.setItem(SK_KEY, bytesToHex(FIXED_SK));
+      importNsec(exportNsec());
+      expect(listener).toHaveBeenCalled();
+
+      listener.mockClear();
+      setUseNip07(true);
+      expect(listener).toHaveBeenCalled();
+
+      listener.mockClear();
+      setUseNip07(false);
+      expect(listener).toHaveBeenCalled();
+    } finally {
+      window.removeEventListener(KEY_CHANGED_EVENT, listener);
+    }
+  });
+
+  it("読み取りだけでは通知は飛ばない", () => {
+    const listener = vi.fn();
+    window.addEventListener(KEY_CHANGED_EVENT, listener);
+    try {
+      window.localStorage.setItem(SK_KEY, bytesToHex(FIXED_SK));
+      expect(hasStoredKey()).toBe(true);
+      expect(getStoredSecretKey()).not.toBeNull();
+      expect(isNip07Enabled()).toBe(false);
+      expect(listener).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener(KEY_CHANGED_EVENT, listener);
+    }
   });
 });

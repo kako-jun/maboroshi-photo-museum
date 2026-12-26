@@ -2,7 +2,9 @@
 // 定義データをその場で絞り込み、投稿は本文を NIP-50 検索リレーで探す。
 // 場所の絞り込み対象は「組み込み定義＋定義イベント」の統合一覧で、
 // 起動時に組み込み定義で即座に探せ、統合一覧が届いたら差し替える
-// （取得に失敗したら組み込み定義のまま）。検索は入力の確定（ボタン or
+// （取得に失敗したら組み込み定義のまま）。他のパネルで場所が追加・
+// 編集されたら、次にこのパネルが表示されたときに読み直す
+// （content-changed.ts）。検索は入力の確定（ボタン or
 // Enter）で実行する。検索中は文言を出さず、最小高（.feed-reserve）を
 // 確保した箱に骨組みだけを置く（スライス21）。予約は検索中だけのもので、
 // 取得失敗時は付けず、失敗表示は中身なりの高さにする（スライス28）。
@@ -12,8 +14,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { PLACES, type Place } from "../data/places.ts";
+import { usePanelContentRefresh } from "./content-changed.ts";
 import type { PhotoPost } from "./parse.ts";
-import { loadMergedPlacesShared, placePageHref } from "./place-definitions.ts";
+import {
+  invalidateMergedPlacesShared,
+  loadMergedPlacesShared,
+  placePageHref,
+} from "./place-definitions.ts";
 import { matchPlaces, normalizeQuery } from "./search.ts";
 import { loadSearchPosts } from "./search-feed.ts";
 
@@ -29,8 +36,19 @@ export default function SearchPage() {
   // 場所の絞り込み対象（統合一覧）。初期値は組み込み定義で、起動時の
   // 取得が成功したら統合一覧に差し替える。
   const [allPlaces, setAllPlaces] = useState<readonly Place[]>(PLACES);
+  const [placesAttempt, setPlacesAttempt] = useState(0);
   // 検索が重なったとき、古い検索の結果が新しい結果を上書きしないための連番。
   const runIdRef = useRef(0);
+
+  // 他のパネル（場所・地図・投稿）で場所が追加・編集されたら、この
+  // パネルが次に表示されたときに共有取得を無効化して絞り込み対象を
+  // 読み直す（content-changed.ts）。読み直しは対象一覧の差し替えだけで、
+  // 入力中の言葉や表示中の検索結果には触れない（次に探すときに新しい
+  // 一覧で絞り込む）。
+  usePanelContentRefresh("/search/", () => {
+    invalidateMergedPlacesShared();
+    setPlacesAttempt((n) => n + 1);
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -44,7 +62,7 @@ export default function SearchPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [placesAttempt]);
 
   const runSearch = (raw: string) => {
     const query = normalizeQuery(raw);

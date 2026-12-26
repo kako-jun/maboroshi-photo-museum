@@ -1,12 +1,13 @@
 ---
 import "../../styles/global.css";
-import TabSwipe from "../../components/TabSwipe.astro";
 import PlaceDetail from "../../browse/PlaceDetail.tsx";
 import { PLACES, type Place } from "../../data/places.ts";
 
 // 場所ページは場所定義（data/places.ts の正本）から静的生成する。
 // 場所名・時代メモは定義の静的表示。集まり具合と写真一覧は実データで、
 // PlaceDetail 島がブラウザ側で Nostr から取得して算出する。
+// タブシェル（スライス49）の外の独立ページで、下部タブは通常の
+// リンクとしてシェルのタブ URL へ遷移する。
 export function getStaticPaths() {
   return PLACES.map((place) => ({
     params: { id: place.id },
@@ -89,7 +90,6 @@ const { place } = Astro.props;
         マイページ
       </a>
     </nav>
-    <TabSwipe />
   </body>
 </html>
 

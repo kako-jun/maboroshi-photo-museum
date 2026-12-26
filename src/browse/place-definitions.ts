@@ -147,3 +147,12 @@ export function loadMergedPlacesShared(limit = 200): Promise<Place[]> {
   }
   return sharedMergedPlaces;
 }
+
+/**
+ * 共有取得のキャッシュを破棄する。場所追加・場所編集で内容が変わった
+ * あと、パネル表示時の再取得（browse/content-changed.ts）が新しい取得を
+ * 走らせるために使う（place-feed の invalidateAllPlaceDataShared と同じ作法）。
+ */
+export function invalidateMergedPlacesShared(): void {
+  sharedMergedPlaces = null;
+}

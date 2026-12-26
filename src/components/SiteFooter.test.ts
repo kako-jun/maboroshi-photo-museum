@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { BUILD_DATE, NOSTALGIC_COUNTER_ID } from "../data/build-info.ts";
 import footerSrc from "./SiteFooter.astro?raw";
-import indexSrc from "../pages/index.astro?raw";
-import mapSrc from "../pages/map.astro?raw";
-import meSrc from "../pages/me.astro?raw";
-import postSrc from "../pages/post.astro?raw";
-import searchSrc from "../pages/search.astro?raw";
+import homePanelSrc from "./panels/HomePanel.astro?raw";
+import mapPanelSrc from "./panels/MapPanel.astro?raw";
+import mePanelSrc from "./panels/MePanel.astro?raw";
+import postPanelSrc from "./panels/PostPanel.astro?raw";
+import searchPanelSrc from "./panels/SearchPanel.astro?raw";
 import placeIndexSrc from "../pages/place/index.astro?raw";
 import placeDetailSrc from "../pages/place/[id].astro?raw";
 
@@ -13,15 +13,18 @@ import placeDetailSrc from "../pages/place/[id].astro?raw";
 // hanoba）と同じ作法で固定する。スライス36: カウンタの「○人が訪れた」と
 // いう文言（theo-hayami と同じ）もここで固定する。スライス37: フッタは
 // トップページ（タイトルページ）だけに出す（他のページには出さない）。
+// スライス49のタブシェル化で、トップページの body 中身は
+// components/panels/HomePanel.astro に移ったため、フッタの置き場も
+// そちらで固定する（出すのは場所タブのパネルだけ、という作法は不変）。
 // .astro の frontmatter は vitest で直接実行できないため、hanoba の
 // SiteFooter.test.ts と同じくソース文字列で検証する（このリポには
 // @types/node が無いため、?raw インポートで読む）。
 
 const OTHER_PAGES: Array<[string, string]> = [
-  ["地図", mapSrc],
-  ["マイページ", meSrc],
-  ["投稿", postSrc],
-  ["探す", searchSrc],
+  ["地図パネル", mapPanelSrc],
+  ["マイページパネル", mePanelSrc],
+  ["投稿パネル", postPanelSrc],
+  ["探すパネル", searchPanelSrc],
   ["汎用の場所ページ", placeIndexSrc],
   ["場所ページ", placeDetailSrc],
 ];
@@ -71,9 +74,8 @@ describe("SiteFooter（スライス33）", () => {
     );
   });
 
-  it("トップページにだけフッタが1回、下部タブの上に出る（スライス37）", () => {
-    expect(indexSrc.match(/<SiteFooter \/>/g)).toHaveLength(1);
-    expect(indexSrc.indexOf("<SiteFooter />")).toBeLessThan(indexSrc.indexOf("<nav>"));
+  it("トップページ（場所タブのパネル）にだけフッタが1回出る（スライス37）", () => {
+    expect(homePanelSrc.match(/<SiteFooter \/>/g)).toHaveLength(1);
   });
 
   it.each(OTHER_PAGES)("%s にはフッタを出さない（スライス37）", (_name, src) => {

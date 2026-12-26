@@ -21,8 +21,15 @@ import { nip19 } from "nostr-tools";
 import { getPublicKey } from "nostr-tools/pure";
 import { bytesToHex } from "nostr-tools/utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PANEL_ACTIVATED_EVENT } from "../nav/tab-shell.ts";
+import { CONTENT_CHANGED_EVENT } from "../browse/content-changed.ts";
 import type { PhotoPost } from "../browse/parse.ts";
-import { setUseNip07 } from "../nostr/keys.ts";
+import {
+  generateAndStoreSecretKey,
+  getExistingPublicKeyHex,
+  importNsec,
+  setUseNip07,
+} from "../nostr/keys.ts";
 import MyPage from "./MyPage.tsx";
 
 // 固定 sk = 0x01,0x02,...,0x20（32 bytes）。ダミー値（keys.test.ts と同じ）。
@@ -314,6 +321,77 @@ describe("MyPage", () => {
     expect(loadOwnDisplayNameMock).toHaveBeenCalledWith(FIXED_PUBKEY);
   });
 
+  // スライス49のレビュー対応（should）: 投稿パネルで投稿したあと、
+  // マイページが次に表示されたときに自分の投稿を読み直す。
+  it("他のパネルで投稿があれば、次にマイページが表示されたときに自分の投稿を読み直す", async () => {
+    storeLocalKey();
+    loadOwnPostsMock.mockResolvedValue([]);
+    const { container } = render(
+      <section data-tab-panel data-path="/me/" aria-hidden="true">
+        <MyPage />
+      </section>,
+    );
+    expect(await screen.findByText(/まだ投稿がありません/)).toBeInTheDocument();
+    await vi.waitFor(() => {
+      expect(loadOwnPostsMock).toHaveBeenCalledTimes(1);
+    });
+    loadOwnPostsMock.mockResolvedValue([POST]);
+    // 変更の通知だけでは（パネルが伏せられている間は）読み直さない。
+    act(() => {
+      window.dispatchEvent(new Event(CONTENT_CHANGED_EVENT));
+    });
+    expect(loadOwnPostsMock).toHaveBeenCalledTimes(1);
+    const panel = container.querySelector('[data-tab-panel][data-path="/me/"]');
+    act(() => {
+      panel?.dispatchEvent(new Event(PANEL_ACTIVATED_EVENT, { bubbles: true }));
+    });
+    expect(await screen.findByText("閉店した駅前食堂")).toBeInTheDocument();
+    expect(loadOwnPostsMock).toHaveBeenCalledTimes(2);
+  });
+
+  // スライス49の再レビュー対応（nit）: 自分の投稿の読み直しでは、他の島と
+  // 同じく再取得中は直前の表示を保つ（骨組みへ逆戻りさせない）。
+  it("自分の投稿を読み直す間は、直前の投稿一覧を保ち骨組みに戻さない", async () => {
+    storeLocalKey();
+    loadOwnPostsMock.mockResolvedValue([POST]);
+    const { container } = render(
+      <section data-tab-panel data-path="/me/" aria-hidden="true">
+        <MyPage />
+      </section>,
+    );
+    expect(await screen.findByText("閉店した駅前食堂")).toBeInTheDocument();
+    await vi.waitFor(() => {
+      expect(loadOwnPostsMock).toHaveBeenCalledTimes(1);
+    });
+    // 次の取得はテスト側で止めて、読み直し中の表示を見る。
+    let resolveFetch!: (posts: PhotoPost[]) => void;
+    loadOwnPostsMock.mockImplementation(
+      () =>
+        new Promise<PhotoPost[]>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    act(() => {
+      window.dispatchEvent(new Event(CONTENT_CHANGED_EVENT));
+    });
+    const panel = container.querySelector('[data-tab-panel][data-path="/me/"]');
+    panel?.setAttribute("aria-hidden", "false");
+    act(() => {
+      panel?.dispatchEvent(new Event(PANEL_ACTIVATED_EVENT, { bubbles: true }));
+    });
+    await vi.waitFor(() => {
+      expect(loadOwnPostsMock).toHaveBeenCalledTimes(2);
+    });
+    // 読み直し中も直前の投稿が見えていて、骨組みは出ていない。
+    expect(screen.getByText("閉店した駅前食堂")).toBeInTheDocument();
+    expect(container.querySelector(".skel")).toBeNull();
+    await act(async () => {
+      resolveFetch([{ ...POST, id: "id-2", caption: "新しい投稿" }]);
+    });
+    expect(await screen.findByText("新しい投稿")).toBeInTheDocument();
+    expect(screen.queryByText("閉店した駅前食堂")).not.toBeInTheDocument();
+  });
+
   it("鍵を作り直すと二段階確認のうえで npub が変わる", async () => {
     storeLocalKey();
     render(<MyPage />);
@@ -457,4 +535,38 @@ describe("MyPage", () => {
     expect(note.textContent).toMatch(/「ブラウザ拡張（NIP-07）の鍵を使う」を選び直せば、前の鍵でも投稿できます/);
     expect(screen.queryByText(/二度と投稿できなくなります/)).not.toBeInTheDocument();
   });
+  // スライス49のレビュー指摘（must）: パネルは生き続けるため、他のパネルで
+  // 鍵が作られても、自身の操作が無いマイページは「鍵なし」のまま KeySetup を
+  // 出し続け、そこで新しい鍵を作ると保存済みの鍵を上書きする危険があった。
+  // 鍵の変更通知で、その場で状態を判定し直すことを固定する。
+  it("他のパネルで鍵が作られると、マイページもその場で鍵ありの表示に切り替わる", async () => {
+    render(<MyPage />);
+    expect(await screen.findByText("はじめに、投稿用の鍵を用意します。")).toBeInTheDocument();
+    // 投稿パネルで鍵を作ったのと同じ出来事（keys.ts の変更と通知）。
+    act(() => {
+      generateAndStoreSecretKey();
+    });
+    expect(await screen.findByText(/このブラウザに保存されている鍵（ローカル鍵）で投稿します/)).toBeInTheDocument();
+    // KeySetup は消え、作られた鍵の npub と投稿が出る。
+    expect(screen.queryByText("はじめに、投稿用の鍵を用意します。")).not.toBeInTheDocument();
+    const pubkey = getExistingPublicKeyHex();
+    expect(pubkey).toBeDefined();
+    await vi.waitFor(() => {
+      expect(loadOwnPostsMock).toHaveBeenCalledWith(pubkey);
+    });
+  });
+
+  it("他のパネルで nsec が取り込まれると、マイページも取り込んだ鍵の表示に切り替わる", async () => {
+    render(<MyPage />);
+    expect(await screen.findByText("はじめに、投稿用の鍵を用意します。")).toBeInTheDocument();
+    act(() => {
+      importNsec(FIXED_NSEC);
+    });
+    expect(await screen.findByText(/このブラウザに保存されている鍵（ローカル鍵）で投稿します/)).toBeInTheDocument();
+    expect(screen.getByLabelText("あなたの公開鍵（npub）")).toHaveValue(FIXED_NPUB);
+    await vi.waitFor(() => {
+      expect(loadOwnPostsMock).toHaveBeenCalledWith(FIXED_PUBKEY);
+    });
+  });
 });
+

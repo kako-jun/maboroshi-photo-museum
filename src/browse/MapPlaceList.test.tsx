@@ -10,9 +10,11 @@ vi.mock("./place-definitions.ts", async (importOriginal) => {
   return { ...actual, loadMergedPlacesShared: loadMergedPlacesMock };
 });
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PLACES, type Place } from "../data/places.ts";
+import { PANEL_ACTIVATED_EVENT } from "../nav/tab-shell.ts";
+import { CONTENT_CHANGED_EVENT } from "./content-changed.ts";
 import MapPlaceList from "./MapPlaceList.tsx";
 
 const ADDED_PLACE: Place = {
@@ -36,6 +38,29 @@ describe("MapPlaceList", () => {
     );
     const added = await screen.findByRole("link", { name: /旧・山田商店/ });
     expect(added).toHaveAttribute("href", `/place/?id=${ADDED_PLACE.id}`);
+  });
+
+  it("他のパネルで場所が追加されたら、次に地図パネルが表示されたときに読み直す", async () => {
+    loadMergedPlacesMock
+      .mockResolvedValueOnce([...PLACES])
+      .mockResolvedValue([...PLACES, ADDED_PLACE]);
+    const { container } = render(
+      <section data-tab-panel data-path="/map/" aria-hidden="true">
+        <MapPlaceList />
+      </section>,
+    );
+    expect(await screen.findByRole("link", { name: /金沢・ダイエー跡/, hidden: true })).toBeInTheDocument();
+    expect(loadMergedPlacesMock).toHaveBeenCalledTimes(1);
+    act(() => {
+      window.dispatchEvent(new Event(CONTENT_CHANGED_EVENT));
+    });
+    expect(loadMergedPlacesMock).toHaveBeenCalledTimes(1);
+    const panel = container.querySelector('[data-tab-panel][data-path="/map/"]');
+    act(() => {
+      panel?.dispatchEvent(new Event(PANEL_ACTIVATED_EVENT, { bubbles: true }));
+    });
+    expect(await screen.findByRole("link", { name: /旧・山田商店/, hidden: true })).toBeInTheDocument();
+    expect(loadMergedPlacesMock).toHaveBeenCalledTimes(2);
   });
 
   it("取得に失敗したら組み込み定義のまま出す", async () => {

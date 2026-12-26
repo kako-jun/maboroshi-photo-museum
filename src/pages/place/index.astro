@@ -1,11 +1,12 @@
 ---
 import "../../styles/global.css";
-import TabSwipe from "../../components/TabSwipe.astro";
 import DynamicPlacePage from "../../browse/DynamicPlacePage.tsx";
 
 // 汎用の場所ページ（/place/?id=<場所ID>）。
 // 定義イベントで追加された場所は静的生成できないため、場所の定義は
 // DynamicPlacePage 島がブラウザ側で Nostr から引いて描く。
+// タブシェル（スライス49）の外の独立ページで、下部タブは通常の
+// リンクとしてシェルのタブ URL へ遷移する。
 // 組み込みの場所には静的ページ（/place/<場所ID>/）があり、アプリ内の
 // 導線はそちらを使う（place-definitions.ts の placePageHref）。
 ---
@@ -53,6 +54,5 @@ import DynamicPlacePage from "../../browse/DynamicPlacePage.tsx";
         マイページ
       </a>
     </nav>
-    <TabSwipe />
   </body>
 </html>

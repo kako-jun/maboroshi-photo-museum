@@ -12,11 +12,24 @@
 import { useEffect, useState } from "react";
 import { PLACES, type Place } from "../data/places.ts";
 import AddPlaceForm from "../post/AddPlaceForm.tsx";
-import { loadMergedPlacesShared, placePageHref } from "./place-definitions.ts";
+import { usePanelContentRefresh } from "./content-changed.ts";
+import {
+  invalidateMergedPlacesShared,
+  loadMergedPlacesShared,
+  placePageHref,
+} from "./place-definitions.ts";
 
 export default function MapPlaceList() {
   const [places, setPlaces] = useState<readonly Place[]>(PLACES);
   const [showAddForm, setShowAddForm] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  // 他のパネルで場所追加・場所編集があれば、次にこのパネルが表示された
+  // ときに共有取得を無効化して読み直す（content-changed.ts）。
+  usePanelContentRefresh("/map/", () => {
+    invalidateMergedPlacesShared();
+    setAttempt((n) => n + 1);
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -30,7 +43,7 @@ export default function MapPlaceList() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   return (
     <>
