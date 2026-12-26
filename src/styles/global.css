@@ -214,6 +214,12 @@ nav svg {
 .tab-pager-slot {
   position: absolute;
   inset: 0 0 64px;
+  /* プレビュー画面（.tab-pager-screen）は min-height: 100% で内容が
+     スロットより高いと下にはみ出す。レイヤーは nav（z-index 50）より
+     上（同 80）にあるため、はみ出し分が実フッタの上に描かれてしまう。
+     スロットの箱で切り捨て、プレビューを箱の中に完全に閉じ込める
+     （スライス47レビュー must #1）。 */
+  overflow: hidden;
   visibility: hidden;
   will-change: transform;
 }
