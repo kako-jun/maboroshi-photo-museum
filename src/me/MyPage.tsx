@@ -18,6 +18,10 @@
 import { useEffect, useRef, useState } from "react";
 import { nip19 } from "nostr-tools";
 import { usePanelContentRefresh } from "../browse/content-changed.ts";
+import {
+  loadEngagementCounts,
+  type PostEngagementCounts,
+} from "../browse/engagement.ts";
 import MediaCard from "../browse/MediaCard.tsx";
 import { loadOwnPosts } from "../browse/own-feed.ts";
 import type { PhotoPost } from "../browse/parse.ts";
@@ -455,6 +459,11 @@ type PostsState =
 function OwnPosts({ pubkey, reloadKey }: { pubkey: string; reloadKey: number }) {
   const [state, setState] = useState<PostsState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  // 褒め数・コメント数（スライス51）。投稿が揃ったあとに一括で取得し、
+  // カードへ初期値として渡す（カードごとに取得しない）。
+  const [engagement, setEngagement] = useState<ReadonlyMap<string, PostEngagementCounts>>(
+    new Map(),
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -463,8 +472,11 @@ function OwnPosts({ pubkey, reloadKey }: { pubkey: string; reloadKey: number }) 
     // 初回と、失敗表示からの再試行だけ。
     setState((prev) => (prev.status === "ready" ? prev : { status: "loading" }));
     loadOwnPosts(pubkey)
-      .then((posts) => {
-        if (!cancelled) setState({ status: "ready", posts });
+      .then(async (posts) => {
+        if (cancelled) return;
+        setState({ status: "ready", posts });
+        const counts = await loadEngagementCounts(posts.map((post) => post.id));
+        if (!cancelled) setEngagement(counts);
       })
       .catch(() => {
         if (!cancelled) setState({ status: "error" });
@@ -511,6 +523,7 @@ function OwnPosts({ pubkey, reloadKey }: { pubkey: string; reloadKey: number }) 
           post={post}
           showAuthor={false}
           imageAlt="自分の投稿した写真"
+          engagement={engagement.get(post.id)}
         />
       ))}
     </div>

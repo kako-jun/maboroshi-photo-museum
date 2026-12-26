@@ -124,6 +124,16 @@ src/
 - **振り分け**: 場所ごとの取得（`src/browse/place-feed.ts`）は生成物を `posts` に入れず `generatedPosts` に分ける。そのため集まり具合（写真の枚数・協力者数、活動ログ・場所カード）は自動的に写真だけを数える。トップの写真フィード（`feed.ts`）と探すの投稿検索（`search-feed.ts`）は生成物を除外する。マイページの自分の投稿（`own-feed.ts`）は自分の生成物も含め、カードにバッジを付けて出す。ピンの導出（`src/browse/place-location.ts`）は生成物を候補にしない。
 - **場所ページの表示**（`src/browse/PlaceDetail.tsx`、カードは `src/browse/MediaCard.tsx` を場所ページとマイページで共用）: 「集まった写真」の区画の下に「生成された姿」の区画を置く。生成が0件の場所では区画自体を出さない。生成物のカードには「AI生成」バッジ（金のピル、メディア左上）、動画には時間チップ（右上。再生コントロールは下部に出るため、承認モックの右下から位置だけ変更）と、その場で再生できる `<video controls>` を出す。
 
+## 褒める（kind:7）とコメント（kind:1 リプライ）（スライス51、2026-12-26）
+
+- **決定（kako、2026-12-26）**: 投稿や生成されたものに対する褒める仕組みが必要で、hanoba と同様に Nostr の仕組みを使う。コメントがぶら下がるようにしてもよい。実装の正本は hanoba（`~/workspace/hanoba` の `src/lib/feed/reactions.ts` / `comments.ts` と `src/lib/nostr/client.ts` の publishReaction / deleteReaction / fetchReactionState / fetchEngagementCountsBatch / fetchReplies / publishReply / deleteComment）。
+- **褒めの規約**: NIP-25 の kind:7。タグは `[["e", "<対象の投稿ID>"], ["p", "<投稿者の公開鍵>"]]`、content は `"+"`（構築は `src/nostr/events.ts` の `buildReactionTemplate`）。数え方（`src/browse/reactions.ts`）: 否定（content `"-"`）だけを除外し、それ以外は褒めとして扱う。1人1つに畳み、同一 pubkey の重複は最新の反応（created_at 最大、同秒は id の辞書順で大きい方）を採用する。グリッド用の一括集計 `countLikesByEvent` は、各 kind:7 を e タグ値のうち対象に一致する最初の1つへ割り当てる。
+- **コメントの規約**: kind:1 の返信。タグは `[["e", "<親の投稿ID>", "", "root"], ...自動付与タグ]`（構築は `buildReplyTemplate`。hanoba の返信と同じくアプリタグを載せる）。読み取り（`src/browse/comments.ts`）: 親を `"mention"` で指す引用リポスト（NIP-18）はコメントではないので除外し、id で重複を畳む。カードのコメント数（`countCommentsByEvent`）とコメント欄の件数は同じ純関数を通して数え方を揃える。
+- **読み取り側の混入防止**: コメントはアプリタグを持つため、タグ付き取得（`fetchTaggedEvents`）に混ざって届く。写真投稿・場所の定義／編集イベントは e タグを持たないため、`src/browse/parse.ts` の `parsePhotoPost` は **e タグ付きのイベントを写真投稿として扱わない**（コメント本文に画像 URL があっても写真にならない）。これにより、コメントが集まり具合（写真の枚数・協力者数）・活動ログ・写真フィード・検索結果・場所の投稿に混ざることはない。kind:7 は kind:1 の取得には現れない。
+- **client の作法**（`src/nostr/client.ts`）: relay 呼び出しはここに集約する（hanoba と同じ）。`fetchReactionState`（単一投稿の件数＋自分の反応。失敗は 0 件に倒す。削除直後の再取得では `excludeReactionId` で削除確定した kind:7 を計算から外す＝relay の NIP-09 適用が非同期でも古い数が戻らない）、`fetchEngagementCounts`（グリッド一括。`{kinds:[7,1], "#e":[対象id群]}` の1クエリで取り、kind で分けてから純粋集計へ渡す。limit は投稿数連動＝1投稿あたり60×2種、上限5000。失敗は空 Map に倒す）、`fetchReplies`（失敗は空配列に倒す）。読み取りで自分の公開鍵が要る場合は `getExistingPublicKeyHex` と NIP-07 の範囲で引き、**読み取りのために新規鍵を作らない**。
+- **送信の作法**: `publishReaction` は先に自分の既存反応を確認し、肯定の最新反応があれば送らない（already-reacted）。送信・取り消し（`deleteReaction`＝kind:5、構築は `buildDeletionTemplate`）は、publish 後に読み取りリレーで保存を確認（`confirmEventStored`＝`{ids:[id]}` で引く）できなければ throw する（件数表示に直結するため、確認できないまま成功扱いにしない）。`publishReply` / `deleteComment` は hanoba と同じく保存確認まではしない。UI（`src/browse/PostEngagement.tsx`）は操作のたびに `fetchReactionState` で relay 由来の値に揃え、ローカルでの ±1 演算はしない。書き込み成功時は既存の内容変更通知（`CONTENT_CHANGED_EVENT`）を送り、他のパネルのカードが次回表示・再取得で新しい数になる（操作したカード自身は、親の再取得で古い数に戻らないよう自分の取得値を正とする）。
+- **表示の置き場**: カード部品 `src/browse/MediaCard.tsx`（場所ページ・マイページ）と、トップのフィード（`src/browse/PhotoFeed.tsx`）の自前カードが、メタ行の下に `src/browse/PostEngagement.tsx` を出す。グリッド側は投稿一覧が揃ったあとに `src/browse/engagement.ts` の `loadEngagementCounts` を1回だけ呼んで初期値を渡す（カードごとの取得はしない）。コメント欄は開いたときにだけ取得する。数は 0 のとき出さない（hanoba のカードと同じ）。鍵が無い場合は、褒める・コメントの操作で投稿ページの鍵の用意へ案内する文を出す。
+
 ## 場所のピン（place-location）（スライス16、2026-12-24）
 
 - **決定（kako、2026-12-24）**: 座標は**場所に付く**（1場所1ピン）。写真ごとには付けない。ピンは画面から自由に立て・動かせるもの。写真の EXIF GPS は、場所のピンの**候補提示**にだけ使う（アップロードされる画像の EXIF は従来どおり再エンコードで全て消える）。

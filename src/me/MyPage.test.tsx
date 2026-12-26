@@ -1,10 +1,18 @@
 // MyPage の鍵の状態表示・鍵の操作・表示名の編集・自分の投稿一覧を検証する。
 // 取得層（browse/own-feed）と表示名まわり（browse/profiles）はモックし、
 // 鍵は実 keys.ts（localStorage）を使う。
-const { loadOwnPostsMock, loadOwnDisplayNameMock, saveDisplayNameMock } = vi.hoisted(() => ({
+const {
+  loadOwnPostsMock,
+  loadOwnDisplayNameMock,
+  saveDisplayNameMock,
+  loadAuthorNamesMock,
+  loadEngagementCountsMock,
+} = vi.hoisted(() => ({
   loadOwnPostsMock: vi.fn(),
   loadOwnDisplayNameMock: vi.fn(),
   saveDisplayNameMock: vi.fn(),
+  loadAuthorNamesMock: vi.fn(),
+  loadEngagementCountsMock: vi.fn(),
 }));
 
 vi.mock("../browse/own-feed.ts", () => ({
@@ -14,6 +22,12 @@ vi.mock("../browse/own-feed.ts", () => ({
 vi.mock("../browse/profiles.ts", () => ({
   loadOwnDisplayName: loadOwnDisplayNameMock,
   saveDisplayName: saveDisplayNameMock,
+  loadAuthorNames: loadAuthorNamesMock,
+}));
+
+// 褒め数・コメント数の一括取得は差し替える（関与表示そのものは PostEngagement のテストで見る）。
+vi.mock("../browse/engagement.ts", () => ({
+  loadEngagementCounts: loadEngagementCountsMock,
 }));
 
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -93,6 +107,10 @@ describe("MyPage", () => {
     loadOwnDisplayNameMock.mockResolvedValue(null);
     saveDisplayNameMock.mockReset();
     saveDisplayNameMock.mockResolvedValue(undefined);
+    loadAuthorNamesMock.mockReset();
+    loadAuthorNamesMock.mockResolvedValue(new Map());
+    loadEngagementCountsMock.mockReset();
+    loadEngagementCountsMock.mockResolvedValue(new Map());
   });
 
   afterEach(() => {

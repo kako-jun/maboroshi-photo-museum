@@ -4,7 +4,11 @@
 import type { Filter } from "nostr-tools";
 import { SimplePool } from "nostr-tools/pool";
 import { normalizeURL } from "nostr-tools/utils";
+import { countCommentsByEvent } from "../browse/comments.ts";
+import { countLikes, countLikesByEvent, isLike, latestReaction } from "../browse/reactions.ts";
 import { RELAYS, SEARCH_RELAYS, TAG_MABOROSHI } from "./constants.ts";
+import { buildDeletionTemplate, buildReactionTemplate, buildReplyTemplate } from "./events.ts";
+import { getExistingPublicKeyHex, getPublicKeyHex, isNip07Enabled, signTemplate } from "./keys.ts";
 import type { NostrEvent } from "./types.ts";
 
 // リレー取得の最大待ち時間（ms）。EOSE を返さない・接続が滞るリレーがあっても
@@ -134,4 +138,250 @@ export async function fetchProfileEventsForSave(pubkey: string): Promise<NostrEv
 export async function publishEvent(event: NostrEvent): Promise<void> {
   const promises = getPool().publish(RELAYS, event);
   await Promise.any(promises);
+}
+
+// ---- 褒める（kind:7 リアクション）とコメント（kind:1 リプライ）: スライス51 ----
+//
+// 作法は hanoba の client.ts と同じ:
+// - 件数と自分の状態は常に relay 由来の値で揃える（ローカルでの ±1 演算はしない）。
+// - 褒めの送信・取り消しは、読み取りリレーで保存を確認できてから成功とする
+//   （確認できなければ throw し、呼び出し側は件数・状態を変えない）。
+// - 取得の失敗は throw せず、空・0 に倒す（カードは数を出さないだけにする）。
+
+/**
+ * 褒め・コメントの読み取り用に自分の公開鍵を引く。
+ * getPublicKeyHex は鍵が無いと黙って新規鍵を作ってしまうため、読み取りでは
+ * 使わない。保存済み鍵があればそれを使い、NIP-07 有効なら拡張へ聞く
+ * （失敗したら undefined＝自分の反応は不明として扱う）。
+ */
+async function pubkeyForEngagementRead(): Promise<string | undefined> {
+  const existing = getExistingPublicKeyHex();
+  if (existing !== undefined) return existing;
+  if (isNip07Enabled()) {
+    try {
+      return await getPublicKeyHex();
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * publish したイベントが読み取りリレー（RELAYS）に保存されたかを確認する。
+ * `{ ids: [id] }` で引き、1件でも返れば true。取得失敗は false
+ * （楽観成功にしない・安全側。hanoba の confirmEventStored と同じ）。
+ */
+export async function confirmEventStored(id: string): Promise<boolean> {
+  try {
+    const events = await queryEvents(RELAYS, { ids: [id] });
+    return events.some((e) => e.id === id);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 投稿の褒め状態（件数＋自分の反応）を1クエリで取得する（トグル表示の同期用）。
+ * 表示側はこの結果をそのまま反映する＝件数と自分の状態を常に relay 由来の値で揃える。
+ *
+ * - `{kinds:[7], "#e":[eventId]}` で対象投稿宛のリアクションを取得
+ * - count は countLikes（1人1つに畳む・否定除外。browse/reactions.ts）
+ * - 自分の反応: 自分の pubkey の反応のうち最新（latestReaction）が肯定なら、
+ *   その event id を myReactionId とする（否定／取り消し済みなら undefined＝未褒め扱い）
+ * - 失敗（オフライン等）は throw せず `{ count: 0, myReactionId: undefined }` に倒す
+ * - `opts.excludeReactionId`: 直前に自分が削除確定させた kind:7 の id。
+ *   deleteReaction の確認は kind:5 削除イベント自体の保存しか見ておらず、
+ *   relay が NIP-09 を適用して対象 kind:7 を検索結果から外すのは非同期な
+ *   実装もある。削除直後の再取得でまだ古い kind:7 が返っても、この id を
+ *   計算前に除外して「存在しない」ものとして扱う（count・自分の反応判定の両方から外す）。
+ */
+export async function fetchReactionState(
+  eventId: string,
+  opts?: { limit?: number; excludeReactionId?: string },
+): Promise<{ count: number; myReactionId: string | undefined }> {
+  const limit = opts?.limit ?? 500;
+  const excludeReactionId = opts?.excludeReactionId;
+  try {
+    const rawReactions = await queryEvents(RELAYS, { kinds: [7], "#e": [eventId], limit });
+    const reactions =
+      excludeReactionId === undefined
+        ? rawReactions
+        : rawReactions.filter((e) => e.id !== excludeReactionId);
+    const count = countLikes(reactions);
+    const myPubkey = await pubkeyForEngagementRead();
+    const myLatest =
+      myPubkey === undefined
+        ? undefined
+        : latestReaction(reactions.filter((e) => e.pubkey === myPubkey));
+    const myReactionId = myLatest !== undefined && isLike(myLatest) ? myLatest.id : undefined;
+    return { count, myReactionId };
+  } catch {
+    return { count: 0, myReactionId: undefined };
+  }
+}
+
+/**
+ * 投稿へ褒め（NIP-25 の kind:7）を publish する。
+ * 先に自分の既存反応を確認し、同じ人による重複加算を防ぐ。
+ * 戻り値は成否のみで件数は返さない（呼び出し側が別途 fetchReactionState で取得する設計）。
+ * 保存の確認ができなければ throw する。
+ * 鍵が引けない（未用意）場合は throw する（黙って新規鍵を作らない）。
+ */
+export async function publishReaction(
+  targetEventId: string,
+  targetPubkey: string,
+): Promise<{ status: "published" | "already-reacted" }> {
+  const pubkey = await pubkeyForEngagementRead();
+  if (pubkey === undefined) {
+    throw new Error("鍵が用意できていません");
+  }
+  const ownReactions = await queryEvents(RELAYS, {
+    kinds: [7],
+    authors: [pubkey],
+    "#e": [targetEventId],
+    limit: 100,
+  });
+  const latestOwnReaction = latestReaction(ownReactions);
+  if (latestOwnReaction !== undefined && isLike(latestOwnReaction)) {
+    return { status: "already-reacted" };
+  }
+
+  const signed = await signTemplate(buildReactionTemplate(targetEventId, targetPubkey));
+  await publishEvent(signed);
+  if (!(await confirmEventStored(signed.id))) {
+    throw new Error("褒めたことを読み取りリレーで確認できませんでした");
+  }
+  return { status: "published" };
+}
+
+/**
+ * 自分の kind:7 リアクションを取り消す（NIP-09 kind:5・トグルの「もう一度押す」側）。
+ * publishReaction と対称に送信確認を必須にする（この機能は件数表示に直結する
+ * ため、確認できないまま成功扱いにすると「取り消したのに件数が減らない／
+ * 減ったのに実は残っている」事故になる。確認できなければ throw し、
+ * 呼び出し側で件数・状態を変更しないまま失敗を伝えさせる）。
+ */
+export async function deleteReaction(reactionId: string): Promise<void> {
+  const signed = await signTemplate(buildDeletionTemplate([reactionId]));
+  await publishEvent(signed);
+  if (!(await confirmEventStored(signed.id))) {
+    throw new Error("褒めの取り消しを読み取りリレーで確認できませんでした");
+  }
+}
+
+// バッチ取得（カードのグリッド用）の kind:7/kind:1 上限。
+// 固定上限だと投稿数が多いグリッドで1投稿あたりの実効が薄まるため、
+// **投稿数に連動**させる＝1投稿あたりの想定上限 PER_EVENT_COUNT_BUDGET を掛け、
+// BATCH_COUNT_MAX で天井を切る（リレー負荷の歯止め。hanoba と同じ値）。
+// 超人気投稿が多いグリッドでは概数になり得る（既知の制約）。
+const PER_EVENT_COUNT_BUDGET = 60;
+const BATCH_COUNT_MAX = 5000;
+
+// 統合クエリ（kinds:[7,1]）は2種（褒め/コメント）が1クエリに相乗りするため予算を2倍にする。
+// relay は新着降順で limit 件に達すると kind 構成を問わず打ち切るので、これは
+// 「片方が他方を押し出す」取りこぼしの緩和であって完全な防止ではない（上の制約の延長）。
+function engagementBatchLimit(n: number): number {
+  return Math.min(n * PER_EVENT_COUNT_BUDGET * 2, BATCH_COUNT_MAX);
+}
+
+/**
+ * 複数投稿の褒め数・コメント数を**1クエリで一括取得**する（カードのグリッド用）。
+ *
+ * 褒め（kind:7）とコメント（kind:1）は同じ `#e:eventIds` 対象で kind だけ違うので、
+ * `{kinds:[7,1], "#e":[...eventIds]}` の**1フィルタに統合**して購読本数を減らす。
+ * 取得後に kind で2群へ振り分け、`countLikesByEvent` / `countCommentsByEvent` の
+ * 純粋集計に渡す（混在のまま渡すと誤カウントするため kind 分離は必須）。
+ * 集計ロジックは browse/reactions・browse/comments の責務で、ここは取得と振り分けだけ。
+ *
+ * - myReactionIds: 自分が褒めている投稿については、その kind:7 の id を返す
+ *   （カードのトグル初期表示用。自分が引けない場合は空）。
+ * - eventIds が空なら即空 Map 群（query しない）。
+ * - 失敗（オフライン等）は throw せず空 Map 群に倒す（カードは count を出さないだけ）。
+ */
+export async function fetchEngagementCounts(
+  eventIds: string[],
+): Promise<{
+  reactions: Map<string, number>;
+  comments: Map<string, number>;
+  myReactionIds: Map<string, string>;
+}> {
+  const empty = {
+    reactions: new Map<string, number>(),
+    comments: new Map<string, number>(),
+    myReactionIds: new Map<string, string>(),
+  };
+  if (eventIds.length === 0) return empty;
+  try {
+    const events = await queryEvents(RELAYS, {
+      kinds: [7, 1],
+      "#e": eventIds,
+      limit: engagementBatchLimit(eventIds.length),
+    });
+    // kind で分離してから各集計へ渡す（混在のまま渡すと誤カウントするため必須）。
+    const likeEvents = events.filter((e) => e.kind === 7);
+    const commentEvents = events.filter((e) => e.kind === 1);
+    const myPubkey = await pubkeyForEngagementRead();
+    const myReactionIds = new Map<string, string>();
+    if (myPubkey !== undefined) {
+      const targets = new Set(eventIds);
+      const grouped = new Map<string, NostrEvent[]>();
+      for (const event of likeEvents) {
+        if (event.pubkey !== myPubkey) continue;
+        const targetTag = event.tags.find(
+          (tag) => tag[0] === "e" && tag[1] !== undefined && targets.has(tag[1]),
+        );
+        const id = targetTag?.[1];
+        if (id === undefined) continue;
+        const list = grouped.get(id) ?? [];
+        list.push(event);
+        grouped.set(id, list);
+      }
+      for (const [id, reactions] of grouped) {
+        const latest = latestReaction(reactions);
+        if (latest !== undefined && isLike(latest)) myReactionIds.set(id, latest.id);
+      }
+    }
+    return {
+      reactions: countLikesByEvent(likeEvents, eventIds),
+      comments: countCommentsByEvent(commentEvents, eventIds),
+      myReactionIds,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+/**
+ * 投稿（kind:1）へのコメント（kind:1 リプライ）を取得する（表示用）。
+ * `#e` で親投稿に向けられた kind:1 を集める（NIP-10 のリプライ）。
+ *
+ * - リレー間の重複は queryEvents 側で id により除去済み。
+ * - 失敗（オフライン等）は throw せず空配列に倒す。
+ */
+export async function fetchReplies(eventId: string, limit = 500): Promise<NostrEvent[]> {
+  try {
+    return await queryEvents(RELAYS, { kinds: [1], "#e": [eventId], limit });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * コメント（kind:1 リプライ）を構築・署名・publish し、署名済みイベントを返す。
+ * テンプレートの組み立て（空チェック・タグ）は buildReplyTemplate の責務。
+ */
+export async function publishReply(input: { content: string; parentId: string }): Promise<NostrEvent> {
+  const signed = await signTemplate(buildReplyTemplate(input.content, input.parentId));
+  await publishEvent(signed);
+  return signed;
+}
+
+/**
+ * 自分のコメント（kind:1 リプライ）を削除する（NIP-09 kind:5）。
+ * publish 失敗（全 relay 落ち）は throw（呼び出し側が UI に伝えられるように）。
+ */
+export async function deleteComment(commentId: string): Promise<void> {
+  const signed = await signTemplate(buildDeletionTemplate([commentId]));
+  await publishEvent(signed);
 }

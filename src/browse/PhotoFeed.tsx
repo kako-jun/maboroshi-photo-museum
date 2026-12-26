@@ -8,8 +8,10 @@
 
 import { useEffect, useState } from "react";
 import { usePanelContentRefresh } from "./content-changed.ts";
+import { loadEngagementCounts, type PostEngagementCounts } from "./engagement.ts";
 import { loadFeedPosts } from "./feed.ts";
 import type { PhotoPost } from "./parse.ts";
+import PostEngagement from "./PostEngagement.tsx";
 
 type FeedState =
   | { status: "loading" }
@@ -19,6 +21,11 @@ type FeedState =
 export default function PhotoFeed() {
   const [state, setState] = useState<FeedState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  // 褒め数・コメント数（スライス51）。投稿が揃ったあとに一括で取得し、
+  // カードへ初期値として渡す（カードごとに取得しない）。
+  const [engagement, setEngagement] = useState<ReadonlyMap<string, PostEngagementCounts>>(
+    new Map(),
+  );
 
   // 他のパネルで投稿があれば、次にこのパネルが表示されたときに読み直す。
   usePanelContentRefresh("/", () => setAttempt((n) => n + 1));
@@ -28,8 +35,11 @@ export default function PhotoFeed() {
     // 表示済みのデータを読み直す間は、前の表示を保つ（PlaceCards と同じ作法）。
     setState((prev) => (prev.status === "ready" ? prev : { status: "loading" }));
     loadFeedPosts()
-      .then((posts) => {
-        if (!cancelled) setState({ status: "ready", posts });
+      .then(async (posts) => {
+        if (cancelled) return;
+        setState({ status: "ready", posts });
+        const counts = await loadEngagementCounts(posts.map((post) => post.id));
+        if (!cancelled) setEngagement(counts);
       })
       .catch(() => {
         if (!cancelled) setState({ status: "error" });
@@ -85,6 +95,7 @@ export default function PhotoFeed() {
             )}
             {post.authorLabel} ／ {post.dateLabel}
           </p>
+          <PostEngagement post={post} initial={engagement.get(post.id)} />
         </article>
       ))}
     </div>

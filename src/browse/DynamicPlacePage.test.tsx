@@ -1,9 +1,10 @@
 // DynamicPlacePage（定義イベントで追加された場所の汎用ページ）の状態を検証する。
 // 統合一覧の取得（browse/place-definitions）と実データ欄の取得
 // （browse/place-feed）はモックし、定義の解決と画面の組み立てだけを見る。
-const { loadMergedPlacesMock, loadPlacePostsMock } = vi.hoisted(() => ({
+const { loadMergedPlacesMock, loadPlacePostsMock, loadEngagementCountsMock } = vi.hoisted(() => ({
   loadMergedPlacesMock: vi.fn(),
   loadPlacePostsMock: vi.fn(),
+  loadEngagementCountsMock: vi.fn(),
 }));
 
 vi.mock("./place-definitions.ts", () => ({
@@ -12,6 +13,11 @@ vi.mock("./place-definitions.ts", () => ({
 
 vi.mock("./place-feed.ts", () => ({
   loadPlacePosts: loadPlacePostsMock,
+}));
+
+// 褒め数・コメント数の一括取得は差し替える（実データ欄＝PlaceDetail が使う）。
+vi.mock("./engagement.ts", () => ({
+  loadEngagementCounts: loadEngagementCountsMock,
 }));
 
 // 編集フォーム（鍵・公開・ピッカーを含む）は替え玉にし、入口の出し分けだけを見る。
@@ -35,6 +41,8 @@ describe("DynamicPlacePage", () => {
     loadMergedPlacesMock.mockReset();
     loadPlacePostsMock.mockReset();
     loadPlacePostsMock.mockResolvedValue({ posts: [], generatedPosts: [] });
+    loadEngagementCountsMock.mockReset();
+    loadEngagementCountsMock.mockResolvedValue(new Map());
     window.history.replaceState(null, "", "/place/");
   });
 
