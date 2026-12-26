@@ -9,13 +9,19 @@
 // 確保した箱に骨組みだけを置く（スライス21）。予約は検索中だけのもので、
 // 取得失敗時は付けず、失敗表示は中身なりの高さにする（スライス28）。
 // 写真は元の色のまま出す。
+// 検索結果のカードにも、他の面と同じく「褒める／コメント」
+// （PostEngagement、スライス51）を出す。褒め数・コメント数は投稿が
+// 揃ったあとにグリッド一括取得（browse/engagement.ts）で初期値を渡す
+// （PhotoFeed と同じ作法。カードごとの取得はしない）。
 // 意匠は global.css の .search-* と .feed-* を使う。
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { PLACES, type Place } from "../data/places.ts";
 import { usePanelContentRefresh } from "./content-changed.ts";
+import { loadEngagementCounts, type PostEngagementCounts } from "./engagement.ts";
 import type { PhotoPost } from "./parse.ts";
+import PostEngagement from "./PostEngagement.tsx";
 import {
   invalidateMergedPlacesShared,
   loadMergedPlacesShared,
@@ -37,6 +43,11 @@ export default function SearchPage() {
   // 取得が成功したら統合一覧に差し替える。
   const [allPlaces, setAllPlaces] = useState<readonly Place[]>(PLACES);
   const [placesAttempt, setPlacesAttempt] = useState(0);
+  // 褒め数・コメント数（スライス51）。検索結果の投稿が揃ったあとに
+  // 一括で取得し、カードへ初期値として渡す（カードごとに取得しない）。
+  const [engagement, setEngagement] = useState<ReadonlyMap<string, PostEngagementCounts>>(
+    new Map(),
+  );
   // 検索が重なったとき、古い検索の結果が新しい結果を上書きしないための連番。
   const runIdRef = useRef(0);
 
@@ -76,7 +87,18 @@ export default function SearchPage() {
     setState({ status: "searching", query, places });
     loadSearchPosts(query)
       .then((posts) => {
-        if (runIdRef.current === runId) setState({ status: "ready", query, places, posts });
+        if (runIdRef.current !== runId) return;
+        setState({ status: "ready", query, places, posts });
+        // 褒め数・コメント数は結果が揃ったあとに一括で取得する。取得が
+        // 失敗しても検索結果はそのまま出す（カードは数を出さないだけ）。
+        // 古い検索ぶんの取得が遅れて返っても、新しい結果には割り込ませない。
+        void loadEngagementCounts(posts.map((post) => post.id))
+          .then((counts) => {
+            if (runIdRef.current === runId) setEngagement(counts);
+          })
+          .catch(() => {
+            // 件数が引けなければ数は出ないだけ（検索結果は保つ）。
+          });
       })
       .catch(() => {
         if (runIdRef.current === runId) setState({ status: "error", query, places });
@@ -171,6 +193,7 @@ export default function SearchPage() {
                       )}
                       {post.authorLabel} ／ {post.dateLabel}
                     </p>
+                    <PostEngagement post={post} initial={engagement.get(post.id)} />
                   </article>
                 ))}
               </div>
